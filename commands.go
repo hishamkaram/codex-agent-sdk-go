@@ -140,8 +140,9 @@ func (c *Client) GetAuthStatus(ctx context.Context) (*types.AuthStatus, error) {
 //
 //	{"keyPath": "...", "mergeStrategy": "replace", "value": <any>}
 //
-// Returns metadata about the write (status, file path, content
-// hash) — useful for verifying the change persisted.
+// Returns the provider status, file path, content hash, and any override
+// metadata. A status of "okOverridden" may indicate a persisted value that
+// differs from the effective configuration.
 //
 // Maps to the data-side of slash commands /model, /permissions,
 // /personality, /fast, /statusline, /title.
@@ -152,7 +153,8 @@ func (c *Client) WriteConfigValue(ctx context.Context, keyPath string, value any
 // WriteConfigBatch applies multiple config edits atomically. Codex
 // performs the writes as a single transaction — either all succeed
 // or none do. Each edit may carry its own MergeStrategy; if zero,
-// MergeReplace is substituted before sending.
+// MergeReplace is substituted before sending. The response includes the
+// provider's status and any override metadata.
 //
 // Wire shape (verified live + against codex 0.121.0 schema):
 //
@@ -174,26 +176,30 @@ func (c *Client) rejectHookConfigWrite(callerName, keyPath string) error {
 	return fmt.Errorf("codex.Client.%s: refusing to write %q while WithHookCallback owns generated hooks.json; close this client or create one without WithHookCallback", callerName, keyPath)
 }
 
-// SetModel is sugar for `WriteConfigValue("model", model, MergeReplace)`.
-// Mid-session model switching survives subsequent turns.
+// SetModel writes the configured model default. It returns a
+// [*types.ConfigWriteOverriddenError] when the provider reports an override.
+// The file may already contain the requested value. Use ReadConfig to check
+// the effective configuration.
 func (c *Client) SetModel(ctx context.Context, model string) error {
 	return commands.SetModel(ctx, c.sendRaw, model, c.rejectHookConfigWrite)
 }
 
 // SetReasoningEffort is sugar for
 // `WriteConfigValue("model_reasoning_effort", effort, MergeReplace)`.
-// Valid effort values are model-dependent; discover them from
-// ModelInfo.SupportedReasoningEfforts instead of hard-coding support.
+// Discover model-specific effort values from ModelInfo.SupportedReasoningEfforts.
+// SetReasoningEffort returns a [*types.ConfigWriteOverriddenError] when the
+// provider reports an override, even if the file was saved.
 func (c *Client) SetReasoningEffort(ctx context.Context, effort string) error {
 	return commands.SetReasoningEffort(ctx, c.sendRaw, effort, c.rejectHookConfigWrite)
 }
 
 // SetApprovalPolicy is sugar for
 // `WriteConfigValue("approval_policy", encodedPolicy, MergeReplace)`.
-// Use to change codex's approval stance mid-session (e.g., switch from
-// `untrusted` to `never` after the user gains confidence). The public
-// policy remains string-typed; the SDK encodes codex's structured
-// granular variant internally.
+// This writes the configured approval default. Use ReadConfig to inspect the
+// effective default and thread options to select policy for a new thread.
+// Codex can retain an already-running thread's policy. If the provider reports
+// an override, SetApprovalPolicy returns a [*types.ConfigWriteOverriddenError]
+// even if the file was saved. The SDK encodes granular policy internally.
 func (c *Client) SetApprovalPolicy(ctx context.Context, policy types.ApprovalPolicy) error {
 	return commands.SetApprovalPolicy(ctx, c.sendRaw, policy, c.rejectHookConfigWrite, c.validateApprovalPolicy)
 }

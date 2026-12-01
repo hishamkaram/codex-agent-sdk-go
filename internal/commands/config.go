@@ -96,16 +96,14 @@ func SetModel(ctx context.Context, send Send, model string, reject HookConfigGua
 	if model == "" {
 		return fmt.Errorf("codex.Client.SetModel: model must not be empty")
 	}
-	_, err := WriteConfigValue(ctx, send, "model", model, types.MergeReplace, reject)
-	return err
+	return setConfigDefault(ctx, send, "SetModel", "model", model, reject, nil)
 }
 
 func SetReasoningEffort(ctx context.Context, send Send, effort string, reject HookConfigGuard) error {
 	if effort == "" {
 		return fmt.Errorf("codex.Client.SetReasoningEffort: effort must not be empty")
 	}
-	_, err := WriteConfigValue(ctx, send, "model_reasoning_effort", effort, types.MergeReplace, reject)
-	return err
+	return setConfigDefault(ctx, send, "SetReasoningEffort", "model_reasoning_effort", effort, reject, nil)
 }
 
 func SetApprovalPolicy(ctx context.Context, send Send, policy types.ApprovalPolicy, reject HookConfigGuard, validate func(types.ApprovalPolicy) error) error {
@@ -115,15 +113,18 @@ func SetApprovalPolicy(ctx context.Context, send Send, policy types.ApprovalPoli
 	if err := validate(policy); err != nil {
 		return fmt.Errorf("codex.Client.SetApprovalPolicy: %w", err)
 	}
-	_, err := WriteConfigValue(ctx, send, "approval_policy", threadconfig.EncodeApprovalPolicy(policy), types.MergeReplace, reject)
-	return err
+	return setConfigDefault(ctx, send, "SetApprovalPolicy", "approval_policy", threadconfig.EncodeApprovalPolicy(policy), reject, nil)
 }
 
 func SetSandbox(ctx context.Context, send Send, sandbox types.SandboxMode, reject HookConfigGuard, overriddenError error) error {
 	if sandbox == "" {
 		return fmt.Errorf("codex.Client.SetSandbox: sandbox must not be empty")
 	}
-	result, err := WriteConfigValue(ctx, send, "sandbox_mode", string(sandbox), types.MergeReplace, reject)
+	return setConfigDefault(ctx, send, "SetSandbox", "sandbox_mode", string(sandbox), reject, overriddenError)
+}
+
+func setConfigDefault(ctx context.Context, send Send, setter, keyPath string, value any, reject HookConfigGuard, overriddenError error) error {
+	result, err := WriteConfigValue(ctx, send, keyPath, value, types.MergeReplace, reject)
 	if err != nil {
 		return err
 	}
@@ -131,9 +132,12 @@ func SetSandbox(ctx context.Context, send Send, sandbox types.SandboxMode, rejec
 	case "ok":
 		return nil
 	case "okOverridden":
-		return fmt.Errorf("codex.Client.SetSandbox: %w", overriddenError)
+		if overriddenError == nil {
+			overriddenError = &types.ConfigWriteOverriddenError{KeyPath: keyPath}
+		}
+		return fmt.Errorf("codex.Client.%s: %w", setter, overriddenError)
 	default:
-		return fmt.Errorf("codex.Client.SetSandbox: unexpected config write status")
+		return fmt.Errorf("codex.Client.%s: unexpected config write status for %q", setter, keyPath)
 	}
 }
 

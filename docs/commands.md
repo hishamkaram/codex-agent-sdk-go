@@ -51,18 +51,33 @@ for _, m := range models {
     if m.IsDefault { fmt.Println("default:", m.ID) }
 }
 if len(models) > 0 {
-    _ = client.SetModel(ctx, models[0].ID)
+    if err := client.SetModel(ctx, models[0].ID); err != nil {
+        return err
+    }
 }
 ```
 
 ### `/permissions` → `Client.SetApprovalPolicy`
 
 ```go
-_ = client.SetApprovalPolicy(ctx, types.ApprovalOnRequest)
+if err := client.SetApprovalPolicy(ctx, types.ApprovalOnRequest); err != nil {
+    return err
+}
 ```
 
 `types.ApprovalGranular` uses the same typed API, but the SDK encodes it
 to Codex's structured wire object when writing `approval_policy`.
+
+`SetModel`, `SetReasoningEffort`, and `SetApprovalPolicy` write configured
+defaults. When Codex reports an override, use `errors.As` to inspect
+`*types.ConfigWriteOverriddenError` and its `KeyPath`. The config file
+may already contain the requested value. Use `ReadConfig` to inspect
+effective configuration. Use thread options to select policy when starting
+a thread, since a running thread can retain its current policy.
+
+`WriteConfigValue` and `WriteConfigBatch` return the provider's write status
+and optional `OverriddenMetadata`, including the overriding layer and
+effective value. Treat these diagnostics as potentially sensitive.
 
 ### Persist the sandbox default with `Client.SetSandbox`
 

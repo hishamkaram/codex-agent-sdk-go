@@ -4,6 +4,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Surface overridden configuration writes in the model, reasoning and approval
+  setters, and preserve provider metadata on generic writes.
 - Expose provider command approval kind, callback and environment identity,
   network context, and advisory payloads.
 - Expose the CLI-resolved thread model through `Thread.Model()`, including

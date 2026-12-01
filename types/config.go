@@ -166,8 +166,7 @@ type WriteConfigBatchParams struct {
 }
 
 // ConfigWriteResponse is the response of config/value/write and
-// config/batchWrite. Codex returns metadata about the write so
-// clients can verify it landed.
+// config/batchWrite. It reports the write outcome and any effective override.
 type ConfigWriteResponse struct {
 	// Status is the provider WriteStatus enum ("ok" or "okOverridden").
 	Status string `json:"status"`
@@ -176,4 +175,26 @@ type ConfigWriteResponse struct {
 	// FilePath is the absolute path of the file that was written
 	// (defaults to ~/.codex/config.toml).
 	FilePath string `json:"filePath"`
+	// OverriddenMetadata describes the effective value when a higher-priority
+	// layer overrides a persisted write. It is nil if Codex supplies no details.
+	OverriddenMetadata *ConfigOverrideMetadata `json:"overriddenMetadata,omitempty"`
+}
+
+// ConfigOverrideMetadata contains provider diagnostics for an overridden config
+// write. The layer and effective value retain the original JSON, including null.
+type ConfigOverrideMetadata struct {
+	Message         string          `json:"message"`
+	OverridingLayer json.RawMessage `json:"overridingLayer"`
+	EffectiveValue  json.RawMessage `json:"effectiveValue"`
+}
+
+// ConfigWriteOverriddenError reports an overridden config write from an
+// error-only setter. The requested value may still have been saved.
+type ConfigWriteOverriddenError struct {
+	KeyPath string
+}
+
+// Error reports the write outcome without the provider's config values.
+func (e *ConfigWriteOverriddenError) Error() string {
+	return fmt.Sprintf("config write for %q was overridden, and the requested value may have been saved", e.KeyPath)
 }
