@@ -19,19 +19,60 @@ type ApprovalRequest interface {
 	ApprovalMethod() string
 }
 
-// CommandExecutionApprovalRequest asks the user to approve running a shell
-// command. Emitted when the model wants to run a command that the
-// configured ApprovalPolicy does not auto-approve.
+// CommandExecutionApprovalKind identifies the action under review. Values
+// introduced by newer providers are preserved for the callback to evaluate.
+type CommandExecutionApprovalKind string
+
+const (
+	CommandApprovalCommand      CommandExecutionApprovalKind = "command"
+	CommandApprovalWriteStdin   CommandExecutionApprovalKind = "writeStdin"
+	CommandApprovalHumanCommand CommandExecutionApprovalKind = "humanCommand"
+)
+
+// NetworkApprovalProtocol describes the protocol under review. A provider may
+// report a protocol added after this SDK version.
+type NetworkApprovalProtocol string
+
+const (
+	NetworkApprovalHTTP      NetworkApprovalProtocol = "http"
+	NetworkApprovalHTTPS     NetworkApprovalProtocol = "https"
+	NetworkApprovalSOCKS5TCP NetworkApprovalProtocol = "socks5Tcp"
+	NetworkApprovalSOCKS5UDP NetworkApprovalProtocol = "socks5Udp"
+)
+
+// NetworkApprovalContext identifies the destination in a managed-network
+// approval. The absence of this context grants no network permission.
+type NetworkApprovalContext struct {
+	Host     string                  `json:"host"`
+	Protocol NetworkApprovalProtocol `json:"protocol"`
+}
+
+// CommandExecutionApprovalRequest asks the user to decide a command-related
+// approval. Inspect Kind and the request context before returning a decision.
 //
 // Wire method: "item/commandExecution/requestApproval".
 type CommandExecutionApprovalRequest struct {
-	Command     string `json:"command"`
-	Cwd         string `json:"cwd,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-	ThreadID    string `json:"threadId"`
-	TurnID      string `json:"turnId"`
-	ItemID      string `json:"itemId"`
-	StartedAtMS int64  `json:"startedAtMs"`
+	Kind        CommandExecutionApprovalKind `json:"kind,omitempty"`
+	Command     string                       `json:"command"`
+	Cwd         string                       `json:"cwd,omitempty"`
+	Reason      string                       `json:"reason,omitempty"`
+	ThreadID    string                       `json:"threadId"`
+	TurnID      string                       `json:"turnId"`
+	ItemID      string                       `json:"itemId"`
+	StartedAtMS int64                        `json:"startedAtMs"`
+	// ApprovalID identifies a particular approval for an item when provided.
+	// The SDK correlates replies using the JSON-RPC envelope ID.
+	ApprovalID             *string                 `json:"approvalId,omitempty"`
+	EnvironmentID          *string                 `json:"environmentId,omitempty"`
+	NetworkApprovalContext *NetworkApprovalContext `json:"networkApprovalContext,omitempty"`
+	// Actions and amendments are optional advisory provider data. Each
+	// supplied value owns its JSON and preserves future shapes.
+	CommandActions                  *json.RawMessage `json:"commandActions,omitempty"`
+	ProposedExecPolicyAmendment     *json.RawMessage `json:"proposedExecpolicyAmendment,omitempty"`
+	ProposedNetworkPolicyAmendments *json.RawMessage `json:"proposedNetworkPolicyAmendments,omitempty"`
+	// RawParams keeps the complete original request, including future fields
+	// and absent or null command and cwd. Avoid logging its contents.
+	RawParams *json.RawMessage `json:"-"`
 }
 
 func (*CommandExecutionApprovalRequest) isApprovalRequest() {}

@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// Keep source compatibility for callers using command requests as map keys.
+var _ map[CommandExecutionApprovalRequest]struct{}
+
 func TestElicitationRequest_MarshalLegacyServerName(t *testing.T) {
 	t.Parallel()
 	encoded, err := json.Marshal(ElicitationRequest{ServerName: "forms"})
