@@ -44,7 +44,8 @@ Codex's app-server exposes a JSON-RPC 2.0 protocol over stdio — bidirectional,
 
 - Go at or above the minimum declared by the `go` directive in [go.mod](go.mod)
 - Codex CLI installed: `npm install -g @openai/codex` (or your distro's equivalent)
-  - CLI compatibility floor: `0.144.1`. The current [wire schema baseline](docs/wire-protocol.md#references) and focused [integration checks](tests/coverage_matrix.md#codex-01710-contracts) use `0.171.0`.
+  - CLI compatibility floor: `0.144.1`. The [wire schema baseline](docs/wire-protocol.md#references) is pinned to `0.171.0`.
+  - See the pinned [0.171.0 contracts](tests/coverage_matrix.md#codex-01710-contracts) and [0.172.0 runtime checks](tests/coverage_matrix.md#codex-01720-runtime-checks).
   - Optional child-agent and background-terminal controls are enabled only when `DiscoverRuntimeFeatures` proves their exact methods and response shapes from the installed CLI schemas. A version string alone never enables them.
 - Auth (one of):
   - `OPENAI_API_KEY` environment variable (pay-per-token)
