@@ -135,6 +135,10 @@ func TestParseApprovalRequest_CommandExecutionMalformedContext(t *testing.T) {
 		{name: "numeric kind", params: `{"kind":0}`},
 		{name: "invalid callback identity", params: `{"approvalId":[],"command":"fixture-private"}`},
 		{name: "invalid network context", params: `{"networkApprovalContext":{"host":false,"protocol":"https"}}`},
+		{name: "missing network host", params: `{"networkApprovalContext":{"protocol":"https"}}`},
+		{name: "null network host", params: `{"networkApprovalContext":{"host":null,"protocol":"https"}}`},
+		{name: "missing network protocol", params: `{"networkApprovalContext":{"host":"fixture.invalid"}}`},
+		{name: "null network protocol", params: `{"networkApprovalContext":{"host":"fixture.invalid","protocol":null}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

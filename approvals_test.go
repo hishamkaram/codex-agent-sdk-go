@@ -172,6 +172,35 @@ func TestClient_ApprovalCallback_CommandContextAndReplyIDs(t *testing.T) {
 	assertApprovalReply(t, server, `"stdin-callback"`, `{"decision":"decline","reason":"stdin is unsupported"}`)
 }
 
+func TestClient_ApprovalCallback_RejectsMalformedNetworkContext(t *testing.T) {
+	t.Parallel()
+	var callbacks atomic.Int32
+	opts := types.NewCodexOptions().WithApprovalCallback(func(context.Context, types.ApprovalRequest) types.ApprovalDecision {
+		callbacks.Add(1)
+		return types.ApprovalAccept{}
+	})
+	_, server := setupMockClient(t, opts, nil)
+	server.push(json.RawMessage(`{"id":"malformed-network","method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"i","startedAtMs":1,"kind":"command","networkApprovalContext":{"host":"fixture.invalid","protocol":null}}}`))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	raw := awaitExecutionTest(t, ctx, server.approvalReplies)
+	var reply struct {
+		ID     json.RawMessage   `json:"id"`
+		Result json.RawMessage   `json:"result"`
+		Error  *jsonrpc.RPCError `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if string(reply.ID) != `"malformed-network"` || reply.Error == nil || reply.Error.Code != -32000 || reply.Result != nil {
+		t.Errorf("reply = %s, want parse error on the original request ID", raw)
+	}
+	if count := callbacks.Load(); count != 0 {
+		t.Errorf("callback ran %d times for malformed context", count)
+	}
+}
+
 func TestClient_ApprovalCallback_CanceledDecisionDeniesGrant(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())

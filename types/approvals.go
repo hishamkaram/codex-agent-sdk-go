@@ -47,6 +47,22 @@ type NetworkApprovalContext struct {
 	Protocol NetworkApprovalProtocol `json:"protocol"`
 }
 
+// UnmarshalJSON requires both string fields when a network context is supplied.
+func (c *NetworkApprovalContext) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Host     *string                  `json:"host"`
+		Protocol *NetworkApprovalProtocol `json:"protocol"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode network approval context: %w", err)
+	}
+	if wire.Host == nil || wire.Protocol == nil {
+		return fmt.Errorf("network approval context requires a string host and protocol")
+	}
+	*c = NetworkApprovalContext{Host: *wire.Host, Protocol: *wire.Protocol}
+	return nil
+}
+
 // CommandExecutionApprovalRequest asks the user to decide a command-related
 // approval. Inspect Kind and the request context before returning a decision.
 //
