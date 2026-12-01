@@ -157,7 +157,7 @@ ReviewTarget variants:
 | `/status` — account | `Client.ReadAccount()` | Returns auth type, email (chatgpt), plan tier |
 | `/status` — usage | `Client.ReadRateLimits()` | Dual shape: legacy + `rateLimitsByLimitId` map |
 | `/status` — auth | `Client.GetAuthStatus()` | **SECURITY:** AuthToken is a live JWT — don't log |
-| `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration. |
+| `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration; `RuntimeStatus` and `ToolsError` reflect peer-reported thread-runtime state. |
 | Model picker | `Client.ListModels(ctx)` | Complete inventory in server order, up to 100 pages. |
 | `/ps` | `Client.ListBackgroundTerminals(ctx, threadID)` | Complete bounded pagination; requires the schema-proven experimental inventory capability |
 | `/apps` | `Client.ListApps()` | **Caveat:** often 403s on ChatGPT auth (upstream Cloudflare) |
@@ -168,7 +168,11 @@ Use `ListModelsPage(ctx, opts)` and `ListMCPServerStatusPage(ctx, opts)`
 to direct pagination. Copy the returned `NextCursor` into the next request
 and keep its filters and page limit. A nil cursor ends the list. For a
 specific MCP environment, supply both the thread and server name. Two server
-rows can share a name while reporting distinct environment IDs.
+rows can share a name while reporting distinct environment IDs. Each
+`MCPServerStatus` entry preserves the optional, peer-reported
+`RuntimeStatus` and `ToolsError`. A tool catalog can contain cached tools
+while the connection is unavailable. An inventory request can also start
+a dormant server if the provider needs a live connection to answer.
 `ListModels` returns an error with nil inventory if a page fails, a cursor
 repeats, or the 100-page bound is exceeded.
 

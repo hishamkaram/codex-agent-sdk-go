@@ -50,3 +50,28 @@ selection when an interpreter or delegating launcher leaves a different
 image running, or when the host cannot prove runtime identity. The selection applies only to that turn. The provider still
 decides account and model eligibility, and provider rejection is returned to
 the caller.
+
+## MCP lazy startup fallback
+
+Codex owns MCP process launch, process-scoped tool catalog caching, and startup
+readiness. Starting in Codex 0.172.0, normal chat sessions enable
+`features.mcp_lazy_stdio_startup` by default, allowing stdio servers eligible
+for deferral to stay dormant with a matching cached tool catalog. A tool call
+or an inventory query that needs a live connection can start the process.
+
+Prefer per-server `Required` and `StartupReadiness` on `McpStdioConfig` /
+`McpStreamableHTTPConfig` for per-thread policy (see
+[thread configuration](thread-options.md#mcp-startup-readiness-and-required-servers)).
+When a deployment needs eager stdio startup across normal chat sessions on a
+pinned Codex configuration that supports the flag (`0.171.0` and `0.172.0`),
+set `features.mcp_lazy_stdio_startup = false` in the isolated `CODEX_HOME`
+`config.toml`:
+
+```toml
+[features]
+mcp_lazy_stdio_startup = false
+```
+
+This fallback is provider-owned, applies to normal chat sessions (subagent
+sessions can still apply their own defer policy), and does not change whether a
+server is `required`.

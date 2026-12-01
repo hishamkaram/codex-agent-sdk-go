@@ -30,6 +30,20 @@ type MCPServerStatusListResult struct {
 	NextCursor *string           `json:"nextCursor,omitempty"`
 }
 
+// MCPServerRuntimeStatus reports the peer-owned thread-runtime connection state
+// for one MCP server registration. Unrecognized future values are preserved.
+type MCPServerRuntimeStatus string
+
+const (
+	MCPServerRuntimeStatusNotStarted             MCPServerRuntimeStatus = "notStarted"
+	MCPServerRuntimeStatusStarting               MCPServerRuntimeStatus = "starting"
+	MCPServerRuntimeStatusConnected              MCPServerRuntimeStatus = "connected"
+	MCPServerRuntimeStatusAuthenticationRequired MCPServerRuntimeStatus = "authenticationRequired"
+	MCPServerRuntimeStatusFailed                 MCPServerRuntimeStatus = "failed"
+	MCPServerRuntimeStatusCancelled              MCPServerRuntimeStatus = "cancelled" //nolint:misspell // Exact spelling from the Codex McpServerConnectionStatus schema.
+	MCPServerRuntimeStatusDisabled               MCPServerRuntimeStatus = "disabled"
+)
+
 // MCPServerStatus describes one configured MCP server's runtime state.
 // Distinct from McpServerStatusInfo (the config-side type in mcp.go) —
 // this one is reported by the server, not requested.
@@ -42,9 +56,17 @@ type MCPServerStatus struct {
 	// AuthStatus describes how the SDK is authenticating to the
 	// server. Observed: "bearerToken", "oauth", "none".
 	AuthStatus string `json:"authStatus,omitempty"`
+	// RuntimeStatus is the peer-reported thread-runtime connection state.
+	// Nil when unavailable, omitted by an older peer, or after config changes.
+	// Never infer connected from nonempty Tools or a nil ToolsError.
+	RuntimeStatus *MCPServerRuntimeStatus `json:"runtimeStatus,omitempty"`
 	// Tools is a MAP from tool-name to tool-metadata, NOT an array.
 	// Keys are tool identifiers; values vary by server type.
 	Tools map[string]json.RawMessage `json:"tools,omitempty"`
+	// ToolsError is the peer-reported tool-discovery error when no catalog was
+	// returned. Nil when a catalog (including a cached or empty catalog) is
+	// returned or when omitted by an older peer. Avoid logging raw text.
+	ToolsError *string `json:"toolsError,omitempty"`
 	// Resources is the list of MCP resources the server exposes.
 	Resources []json.RawMessage `json:"resources,omitempty"`
 	// ResourceTemplates is the list of MCP resource templates.

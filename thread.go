@@ -120,6 +120,9 @@ func (c *Client) StartThread(ctx context.Context, opts *types.ThreadOptions) (*T
 	if err != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", err)
 	}
+	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
+		return nil, fmt.Errorf("codex.Client.StartThread: %w", compatErr)
+	}
 	if policyErr := c.validateThreadWebSearchMode(ctx, request.WebSearchMode); policyErr != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", policyErr)
 	}
@@ -173,6 +176,9 @@ func (c *Client) ForkThread(ctx context.Context, sourceThreadID string, opts *ty
 	request, err := threadconfig.BuildCreation(c.opts, opts, c.appServerWorkingDirectory())
 	if err != nil {
 		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", err)
+	}
+	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
+		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", compatErr)
 	}
 	request.Params["threadId"] = sourceThreadID
 	if policyErr := c.validateThreadWebSearchMode(ctx, request.WebSearchMode); policyErr != nil {

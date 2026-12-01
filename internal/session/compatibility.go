@@ -8,10 +8,11 @@ import (
 )
 
 var (
-	hookTrustBypassMinVersion   = transport.SemVer{Major: 0, Minor: 131, Patch: 0}
-	scopedHookTrustMinVersion   = transport.SemVer{Major: 0, Minor: 171, Patch: 0}
-	canonicalHooksMinVersion    = transport.SemVer{Major: 0, Minor: 144, Patch: 0}
-	approvalOnFailureEndVersion = transport.SemVer{Major: 0, Minor: 143, Patch: 0}
+	hookTrustBypassMinVersion     = transport.SemVer{Major: 0, Minor: 131, Patch: 0}
+	scopedHookTrustMinVersion     = transport.SemVer{Major: 0, Minor: 171, Patch: 0}
+	canonicalHooksMinVersion      = transport.SemVer{Major: 0, Minor: 144, Patch: 0}
+	approvalOnFailureEndVersion   = transport.SemVer{Major: 0, Minor: 143, Patch: 0}
+	mcpStartupReadinessMinVersion = transport.SemVer{Major: 0, Minor: 158, Patch: 0}
 )
 
 const legacyApprovalOnFailure types.ApprovalPolicy = "on-failure"
@@ -69,6 +70,27 @@ func (s *Session) ValidateApprovalPolicy(policy types.ApprovalPolicy) error {
 		return nil
 	}
 	return validateApprovalPolicyCompatibility(policy, state.version, state.known)
+}
+
+func validateMCPStartupReadinessCompatibility(
+	readiness types.MCPStartupReadiness,
+	version transport.SemVer,
+	versionKnown bool,
+) error {
+	if readiness == "" || !versionKnown || version.AtLeast(mcpStartupReadinessMinVersion) {
+		return nil
+	}
+	return types.NewUnsupportedMCPStartupReadinessError(readiness, version.String())
+}
+
+// ValidateMCPStartupReadiness checks whether the connected CLI version
+// supports per-server MCP startup_readiness settings.
+func (s *Session) ValidateMCPStartupReadiness(readiness types.MCPStartupReadiness) error {
+	state := s.cliCompatibility.Load()
+	if state == nil {
+		return nil
+	}
+	return validateMCPStartupReadinessCompatibility(readiness, state.version, state.known)
 }
 
 func (s *Session) needsScopedHookTrust() bool {

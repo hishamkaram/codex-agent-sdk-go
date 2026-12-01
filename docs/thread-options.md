@@ -80,6 +80,40 @@ Codex process. Replace uses of the deprecated raw `BearerToken` field with that
 environment reference. For HTTP authentication flows, use the typed `Auth`
 option. See the [MCP example](../examples/with_mcp/main.go).
 
+### MCP startup readiness and required servers
+
+Both MCP transports expose `Required` and `StartupReadiness` on thread
+start and fork. Leave `Required` nil for the provider default. Set it to
+`true` for a server whose startup failure should fail thread startup. Set
+`StartupReadiness` to `types.MCPStartupReadinessConnection` to select
+connection readiness, or `types.MCPStartupReadinessCatalog` to allow a
+valid cached catalog to satisfy startup. The empty value uses the provider
+default. Codex owns process launch, catalog caching, and readiness.
+
+Codex 0.172.0 enables lazy stdio startup by default for normal chat sessions.
+With a matching warm catalog, the native test observed these outcomes:
+
+- An optional server stayed dormant through the eager startup batch and
+  launched on the first tool call.
+- A required server with catalog readiness satisfied thread startup from
+  cache while its process stayed dormant.
+- A required server with connection readiness started a fresh handshake.
+  Thread startup returned a provider error when that handshake failed.
+
+Subagent sessions can use a separate defer policy. An MCP inventory query
+can itself start a dormant server. Use `MCPServerStatus.RuntimeStatus` for
+peer-reported connection state and treat tool definitions as catalog data.
+
+Codex 0.158.0 supports per-server startup readiness. The SDK rejects
+explicit readiness before sending start or fork when the CLI reports a
+version earlier than 0.158.0. Required-only overrides still work on the
+0.144.1 compatibility floor. When the CLI version is unknown, the SDK
+forwards the setting and the provider determines its effect.
+
+See the [launch options](launch-options.md#mcp-lazy-startup-fallback) for
+the provider-side eager fallback and the [coverage matrix](../tests/coverage_matrix.md#native-mcp-startup-readiness)
+for native test commands.
+
 ## Approved-plan handoff
 
 With experimental API enabled, call `PrepareApprovedPlan` on a **fresh
