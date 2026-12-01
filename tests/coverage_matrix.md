@@ -210,3 +210,25 @@ effective session model.
 CODEX_SDK_0172_CLI=/absolute/path/to/codex \
   GOWORK=off go test -race -v -tags=integration -count=1 ./tests -run '^TestCodex0172ConfigWriteOverride$'
 ```
+
+### Model capability inventory
+
+Unit and peer fixtures (`types/models_test.go` and `model_inventory_test.go`)
+cover the 0.171.0 and 0.172.0 metadata shapes, older omissions, deprecated
+fields, unknown enum values, nulls and explicit empty lists. Both public list
+methods preserve metadata across pages. Existing `commands_test.go` tests
+cover legacy terminal replies, pagination limits, order, and RPC and
+cancellation errors.
+
+| Behavior | Evidence |
+|---|---|
+| Model capability inventory projection | `TestCodex0172ModelInventoryWireProjection` compares a raw first page of `model/list` metadata against `Client.ListModels` and `Client.ListModelsPage` by model ID on native Codex 0.172.0 and records fields absent from the sample as unobserved. |
+
+Run the read-only comparison against Codex 0.172.0. Set
+`CODEX_SDK_0172_AUTH_FILE` for an authenticated catalog sample in the
+disposable Codex home.
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -tags=integration -count=1 . -run '^TestCodex0172ModelInventoryWireProjection$' -v
+```

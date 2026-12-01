@@ -4,6 +4,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Expose provider model capabilities, service tiers, and access-program
+  metadata in both model listing methods.
 - Configure MCP required policy and startup readiness per server, and expose
   provider runtime status and tool discovery errors.
 - Use the provider effective working directory for start, resume and fork, and

@@ -39,12 +39,14 @@ var ErrModelPagination = errors.New("codex model pagination invalid")
 // ListModels returns the complete model inventory for the provider's default
 // filters, in server order. It follows up to 100 pages and returns nil data
 // if pagination fails. Use ListModelsPage to control pagination or filters.
+// The provider enforces permissions and runtime capability checks.
 func (c *Client) ListModels(ctx context.Context) ([]types.ModelInfo, error) {
 	return commands.ListModels(ctx, c.sendRaw, ErrModelPagination)
 }
 
 // ListModelsPage requests one page of models. Pass the previous page's
-// NextCursor and the same filter options to continue.
+// NextCursor and the same filter options to continue. The provider enforces
+// permissions and runtime capability checks.
 func (c *Client) ListModelsPage(ctx context.Context, opts *types.ModelListOptions) (*types.ModelListResult, error) {
 	return commands.ListModelsPage(ctx, c.sendRaw, opts)
 }

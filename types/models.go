@@ -19,8 +19,58 @@ type ModelListResult struct {
 	NextCursor *string     `json:"nextCursor,omitempty"`
 }
 
+// MultiAgentVersion identifies the multi-agent runtime declared by a model in
+// provider discovery metadata. Unknown future provider values are preserved as
+// their wire string.
+type MultiAgentVersion string
+
+const (
+	MultiAgentVersionDisabled MultiAgentVersion = "disabled"
+	MultiAgentVersionV1       MultiAgentVersion = "v1"
+	MultiAgentVersionV2       MultiAgentVersion = "v2"
+)
+
+// DaybreakAvailability describes the server-resolved Daybreak availability
+// advertised by model discovery for a caller and model. Unknown future
+// provider values are preserved as their wire string.
+type DaybreakAvailability string
+
+const (
+	DaybreakAvailabilityAvailable           DaybreakAvailability = "available"
+	DaybreakAvailabilityEnrollmentRequired  DaybreakAvailability = "enrollmentRequired"
+	DaybreakAvailabilityUnavailableForModel DaybreakAvailability = "unavailableForModel"
+	DaybreakAvailabilityDefault             DaybreakAvailability = "default"
+)
+
+// ModelServiceTier describes one provider-advertised service tier for a model.
+type ModelServiceTier struct {
+	// ID is the canonical provider service-tier identifier.
+	ID string `json:"id"`
+	// Name is the user-facing tier name.
+	Name string `json:"name"`
+	// Description explains the tier's characteristics.
+	Description string `json:"description"`
+}
+
+// ModelAccessPrograms carries caller-specific access-program metadata
+// advertised by model discovery. The provider enforces authorization and
+// runtime capability checks separately.
+type ModelAccessPrograms struct {
+	// Cyber lists explicit CyberAccessProgram values advertised by the
+	// provider for this caller and model. Unknown future values are retained
+	// as their wire string. Nil indicates an omitted or null field. An
+	// explicit [] decodes as a non-nil empty slice.
+	Cyber []CyberAccessProgram `json:"cyber,omitempty"`
+	// DaybreakAvailability is the server-resolved Daybreak availability for
+	// this caller and model when reported. Nil distinguishes
+	// an omitted field (for example, Codex 0.171.0) or null from an explicit
+	// DaybreakAvailabilityDefault ("default") value.
+	DaybreakAvailability *DaybreakAvailability `json:"daybreakAvailability,omitempty"`
+}
+
 // ModelInfo describes one model the codex app-server is willing to
-// route turns to.
+// route turns to. The provider owns catalog metadata and enforces runtime
+// turn-selection rules and capability checks.
 type ModelInfo struct {
 	// ID is the canonical model identifier reported by the app server.
 	// Use this when calling SetModel or WriteConfigValue("model", id).
@@ -33,6 +83,9 @@ type ModelInfo struct {
 	DisplayName string `json:"displayName,omitempty"`
 	// Description is the one-liner shown next to the model name.
 	Description string `json:"description,omitempty"`
+	// ModelSpecialty identifies an optional provider-defined specialty tag
+	// for the model, or nil when omitted or null.
+	ModelSpecialty *string `json:"modelSpecialty,omitempty"`
 	// Hidden means the model is not exposed in the default /model
 	// picker but can still be selected programmatically.
 	Hidden bool `json:"hidden"`
@@ -48,12 +101,32 @@ type ModelInfo struct {
 	// DefaultReasoningEffort is one of the SupportedReasoningEfforts
 	// values. Empty for non-reasoning models.
 	DefaultReasoningEffort string `json:"defaultReasoningEffort,omitempty"`
-	// SupportsPersonality is true when codex's `/personality` slash
-	// command applies to this model.
+	// SupportsPersonality reports whether the provider advertised personality
+	// support for this model. The Codex 0.171.0 and 0.172.0 schemas describe
+	// this legacy field as always false. The SDK preserves the wire value.
+	//
+	// Deprecated: This field is kept for compatibility with older providers.
 	SupportsPersonality bool `json:"supportsPersonality,omitempty"`
-	// AdditionalSpeedTiers lists optional speed modes (e.g., "fast"
-	// for `/fast` slash command).
+	// MultiAgentVersion is the multi-agent runtime declared by this model,
+	// when available. Nil distinguishes an omitted or null provider field
+	// from an explicit MultiAgentVersionDisabled ("disabled") value.
+	MultiAgentVersion *MultiAgentVersion `json:"multiAgentVersion,omitempty"`
+	// AdditionalSpeedTiers lists legacy speed modes (such as "fast") when
+	// reported by the provider. The SDK preserves the wire value as reported
+	// without synthesizing it from ServiceTiers.
+	//
+	// Deprecated: Use ServiceTiers instead.
 	AdditionalSpeedTiers []string `json:"additionalSpeedTiers,omitempty"`
+	// ServiceTiers lists the model's provider-advertised service tiers in
+	// server order. Nil indicates an omitted or null field, as with older
+	// providers. An explicit [] decodes as a non-nil empty slice.
+	ServiceTiers []ModelServiceTier `json:"serviceTiers,omitempty"`
+	// DefaultServiceTier is the catalog default service tier ID for this
+	// model when configured, or nil when omitted or null.
+	DefaultServiceTier *string `json:"defaultServiceTier,omitempty"`
+	// AvailableAccessPrograms reports caller-specific access-program metadata
+	// when provided by the catalog, or nil when omitted or null.
+	AvailableAccessPrograms *ModelAccessPrograms `json:"availableAccessPrograms,omitempty"`
 	// Upgrade names the model codex will redirect to when this model
 	// is being deprecated. nil if no upgrade is pending.
 	Upgrade *string `json:"upgrade,omitempty"`

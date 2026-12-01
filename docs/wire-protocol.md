@@ -50,6 +50,16 @@ field names preferred in this order: flat > nested.
 | `thread/backgroundTerminals/terminate` | `{threadId,processId}` | `{terminated}` | `Client.TerminateBackgroundTerminal` |
 | `thread/backgroundTerminals/clean` | `{threadId}` | `{}` | `Client.CleanBackgroundTerminals`, `Thread.CleanBackgroundTerminals` |
 
+`model/list` projects provider capability metadata onto `types.ModelInfo`,
+including nullable `multiAgentVersion`, ordered `serviceTiers`
+(`{id,name,description}`), `defaultServiceTier`, `modelSpecialty`, and
+`availableAccessPrograms` (`{cyber,daybreakAvailability?}`). Absent or null
+values stay `nil` (distinct from explicit `"disabled"` or `"default"`), explicit
+empty wire arrays stay non-nil empty slices, unknown future enum strings are
+preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
+decoded as reported. The provider enforces authorization and runtime capability
+checks.
+
 Thread-scoped web search and reasoning defaults use
 `config.web_search` and `config.model_reasoning_effort`. Start and fork also
 support `config.sandbox_workspace_write.network_access` and
