@@ -4,6 +4,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Use the provider effective working directory for start, resume and fork, and
+  constrain local GitDiff to usable absolute checkout paths.
 - Surface overridden configuration writes in the model, reasoning and approval
   setters, and preserve provider metadata on generic writes.
 - Expose provider command approval kind, callback and environment identity,

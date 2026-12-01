@@ -49,7 +49,9 @@ func (c *Client) GitDiffToRemote(ctx context.Context, cwd string) (*types.Remote
 // This is a LOCAL helper — it shells out to the system `git` binary
 // via os/exec (no shell, no string concat, args vector only). It does
 // NOT use the `gitDiffToRemote` wire method; see
-// Client.GitDiffToRemote for the wire-based alternative.
+// Client.GitDiffToRemote for the wire-based alternative. The thread cwd
+// must identify a checkout on the host running the SDK. GitDiff validates
+// absolute path syntax, which does not establish filesystem locality.
 //
 // Default (opts nil or zero) runs `git diff` (unstaged working tree).
 // Options:
@@ -61,16 +63,13 @@ func (c *Client) GitDiffToRemote(ctx context.Context, cwd string) (*types.Remote
 // When the options conflict, IncludeAll > StatusOnly > Staged.
 //
 // Errors:
-//   - thread.Cwd() is empty → ErrGitDiffNoCwd-style message
+//   - thread.Cwd() is empty or unusable as a host absolute path → error before running git
 //   - cwd is not a git working tree → git exits non-zero; returned
 //     via GitDiffResult.ExitCode and err is set to a wrapped ExitError
 //   - context canceled → ctx.Err() propagated
 func (t *Thread) GitDiff(ctx context.Context, opts *types.GitDiffOptions) (*types.GitDiffResult, error) {
 	if t.isClosed() {
 		return nil, fmt.Errorf("codex.Thread.GitDiff: %w", types.ErrThreadClosed)
-	}
-	if t.cwd == "" {
-		return nil, fmt.Errorf("codex.Thread.GitDiff: thread cwd is empty (set ThreadOptions.Cwd at StartThread)")
 	}
 	return workspace.GitDiff(ctx, t.cwd, opts)
 }

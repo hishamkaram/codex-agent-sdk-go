@@ -177,7 +177,7 @@ repeats, or the 100-page bound is exceeded.
 | Slash command | Typed method | Notes |
 |---|---|---|
 | `/new` | `Client.StartThread()` | Already available pre-v0.4.0 |
-| `/resume` | `Client.ResumeThread()` | Already available; Thread.Cwd() now returns the start-time cwd |
+| `/resume` | `Client.ResumeThread()` | Thread.Cwd() returns the app-server's effective cwd at resume |
 | `/fork` | `Client.ForkThread()` | Already available |
 | `/stop` (one background terminal) | `Client.TerminateBackgroundTerminal(ctx, threadID, processID)` | Requests termination of one schema-proven live process; verify a fresh inventory |
 | `/stop` (all background terminals) | `Client.CleanBackgroundTerminals(ctx, threadID)` or `Thread.CleanBackgroundTerminals()` | Requests cleanup in one provider thread; verify the inventory drains |
@@ -205,6 +205,8 @@ Two distinct operations:
 |---|---|---|
 | `Thread.GitDiff(ctx, opts)` | `os/exec git -C <cwd>` | Working tree (staged/unstaged/HEAD, configurable) |
 | `Client.GitDiffToRemote(ctx, cwd)` | `gitDiffToRemote` wire method | Remote tracking branch |
+
+`Thread.GitDiff` requires a usable absolute path in the SDK host's filesystem. It takes the path from [the thread's cwd snapshot](thread-options.md#working-directory) and validates host path syntax before invoking Git. Use it when the app-server and SDK refer to the same checkout.
 
 ```go
 // Local working-tree diff (matches TUI /diff default):
