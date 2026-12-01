@@ -49,10 +49,11 @@ func buildThreadConfig(opts threadConfigOverrides) map[string]any {
 // CreationRequest couples the wire settings with the evidence required
 // before the Client can register the returned thread.
 type CreationRequest struct {
-	Params         map[string]any
-	cwd            string
-	workspaceWrite *workspaceWriteSettings
-	WebSearchMode  types.WebSearchMode
+	Params              map[string]any
+	cwd                 string
+	workspaceWrite      *workspaceWriteSettings
+	WebSearchMode       types.WebSearchMode
+	MCPStartupReadiness types.MCPStartupReadiness
 }
 
 // BuildCreation builds the common start and fork request fields.
@@ -111,7 +112,11 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		}
 	}
 	return CreationRequest{
-		Params: params, cwd: cwd, workspaceWrite: workspaceWrite, WebSearchMode: overrides.webSearchMode,
+		Params:              params,
+		cwd:                 cwd,
+		workspaceWrite:      workspaceWrite,
+		WebSearchMode:       overrides.webSearchMode,
+		MCPStartupReadiness: firstMCPStartupReadiness(servers),
 	}, nil
 }
 

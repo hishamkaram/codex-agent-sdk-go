@@ -36,6 +36,8 @@ func TestTypedErrors_IsHelpers(t *testing.T) {
 		{"AGENTSMD+IsAGENTSMD", NewAGENTSMDExistsError("/repo/AGENTS.md"), IsAGENTSMDExistsError, true},
 		{"FeatureNotEnabled+IsAGENTSMD", NewFeatureNotEnabledError("a", "b", "c"), IsAGENTSMDExistsError, false},
 		{"UnsupportedApprovalPolicy", NewUnsupportedApprovalPolicyError(ApprovalOnFailure, "0.144.1"), IsUnsupportedApprovalPolicyError, true},
+		{"UnsupportedMCPStartupReadiness", NewUnsupportedMCPStartupReadinessError(MCPStartupReadinessConnection, "0.144.1"), IsUnsupportedMCPStartupReadinessError, true},
+		{"UnsupportedMCPStartupReadiness+nil", nil, IsUnsupportedMCPStartupReadinessError, false},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -162,6 +164,8 @@ func TestTypedErrorMessages(t *testing.T) {
 		{"approval without reason", NewApprovalDeniedError("item/fileChange/requestApproval", ""), "approval denied: item/fileChange/requestApproval"},
 		{"approval with reason", NewApprovalDeniedError("item/fileChange/requestApproval", "outside workspace"), "approval denied for item/fileChange/requestApproval: outside workspace"},
 		{"legacy policy", NewUnsupportedApprovalPolicyError(ApprovalOnFailure, "0.171.0"), `approval policy "on-failure" is not supported by codex CLI 0.171.0`},
+		{"legacy MCP readiness", NewUnsupportedMCPStartupReadinessError(MCPStartupReadinessConnection, "0.144.1"), `MCP startup readiness "connection" is not supported by codex CLI 0.144.1`},
+		{"nil MCP readiness", (*UnsupportedMCPStartupReadinessError)(nil), "<nil UnsupportedMCPStartupReadinessError>"},
 		{"history code fallback", NewThreadHistoryError(ThreadHistoryMalformed, "", "", nil), "malformed_history"},
 		{"history cause", NewThreadHistoryError(ThreadHistoryNotFound, "thread-1", "no saved thread", errors.New("missing")), "no saved thread (thread_id=thread-1): missing"},
 	} {

@@ -26,6 +26,8 @@ type mcpServerRequest struct {
 }
 
 type mcpCommonRequest struct {
+	Required         *bool                     `json:"required,omitempty"`
+	StartupReadiness types.MCPStartupReadiness `json:"startup_readiness,omitempty"`
 	StartupTimeoutMs int                       `json:"startup_timeout_ms,omitempty"`
 	ToolTimeoutSec   float64                   `json:"tool_timeout_sec,omitempty"`
 	ToolApprovalMode types.MCPToolApprovalMode `json:"default_tools_approval_mode,omitempty"`
@@ -77,7 +79,7 @@ func encodeMCPStdio(config types.McpStdioConfig) (mcpServerRequest, error) {
 	if strings.TrimSpace(config.Command) == "" {
 		return mcpServerRequest{}, errors.New("stdio Command must not be empty")
 	}
-	common, err := encodeMCPCommon(config.StartupTimeoutMs, config.ToolTimeoutMs, config.ToolApprovalMode, config.DefaultApprovalMode)
+	common, err := encodeMCPCommon(config.Required, config.StartupReadiness, config.StartupTimeoutMs, config.ToolTimeoutMs, config.ToolApprovalMode, config.DefaultApprovalMode)
 	if err != nil {
 		return mcpServerRequest{}, err
 	}
@@ -104,7 +106,7 @@ func encodeMCPHTTP(config types.McpStreamableHTTPConfig) (mcpServerRequest, erro
 	if credentialErr := validateMCPCredentials(config, auth, endpoint.User != nil); credentialErr != nil {
 		return mcpServerRequest{}, credentialErr
 	}
-	common, err := encodeMCPCommon(config.StartupTimeoutMs, config.ToolTimeoutMs, config.ToolApprovalMode, config.DefaultApprovalMode)
+	common, err := encodeMCPCommon(config.Required, config.StartupReadiness, config.StartupTimeoutMs, config.ToolTimeoutMs, config.ToolApprovalMode, config.DefaultApprovalMode)
 	if err != nil {
 		return mcpServerRequest{}, err
 	}
@@ -121,9 +123,20 @@ func encodeMCPHTTP(config types.McpStreamableHTTPConfig) (mcpServerRequest, erro
 	return wire, nil
 }
 
-func encodeMCPCommon(startupMs, toolMs int, mode types.MCPToolApprovalMode, legacy types.ApprovalPolicy) (mcpCommonRequest, error) {
+func encodeMCPCommon(
+	required *bool,
+	readiness types.MCPStartupReadiness,
+	startupMs, toolMs int,
+	mode types.MCPToolApprovalMode,
+	legacy types.ApprovalPolicy,
+) (mcpCommonRequest, error) {
 	if startupMs < 0 || toolMs < 0 {
 		return mcpCommonRequest{}, errors.New("StartupTimeoutMs and ToolTimeoutMs must not be negative")
+	}
+	switch readiness {
+	case "", types.MCPStartupReadinessConnection, types.MCPStartupReadinessCatalog:
+	default:
+		return mcpCommonRequest{}, errors.New("invalid MCP startup readiness, set StartupReadiness to connection or catalog")
 	}
 	if legacy != "" && mode != "" && types.MCPToolApprovalMode(legacy) != mode {
 		return mcpCommonRequest{}, errors.New("ToolApprovalMode conflicts with DefaultApprovalMode")
@@ -134,6 +147,8 @@ func encodeMCPCommon(startupMs, toolMs int, mode types.MCPToolApprovalMode, lega
 	switch mode {
 	case "", types.MCPToolApprovalAuto, types.MCPToolApprovalPrompt, types.MCPToolApprovalWrites, types.MCPToolApprovalApprove:
 		return mcpCommonRequest{
+			Required:         cloneBoolPtr(required),
+			StartupReadiness: readiness,
 			StartupTimeoutMs: startupMs,
 			ToolTimeoutSec:   float64(toolMs) / 1000,
 			ToolApprovalMode: mode,
@@ -141,6 +156,23 @@ func encodeMCPCommon(startupMs, toolMs int, mode types.MCPToolApprovalMode, lega
 	default:
 		return mcpCommonRequest{}, errors.New("invalid MCP tool approval mode, set ToolApprovalMode to auto, prompt (types.MCPToolApprovalPrompt), writes, or approve")
 	}
+}
+
+func cloneBoolPtr(v *bool) *bool {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func firstMCPStartupReadiness(servers map[string]mcpServerRequest) types.MCPStartupReadiness {
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		if readiness := servers[name].StartupReadiness; readiness != "" {
+			return readiness
+		}
+	}
+	return ""
 }
 
 func resolveMCPHTTPAuth(config types.McpStreamableHTTPConfig) (types.MCPHTTPAuth, error) {

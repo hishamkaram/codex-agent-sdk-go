@@ -803,6 +803,101 @@ func TestListMCPServerStatusPageRejectsInvalidOptions(t *testing.T) {
 	assertThreadRequestMethods(t, observedThreadRequests(t, server))
 }
 
+func TestListMCPServerStatusProjectsRuntimeStatusAndToolsError(t *testing.T) {
+	t.Parallel()
+
+	// Independently specified 0.172.0 ListMcpServerStatusResponse payload covering
+	// cached tools on a non-connected server, failed discovery, omitted legacy fields,
+	// explicit nulls, and a forward-compatible future runtimeStatus value.
+	payload := `{
+		"data": [
+			{
+				"name": "dormant-stdio",
+				"authStatus": "unsupported",
+				"runtimeStatus": "notStarted",
+				"tools": {"ping_tool": {"name": "ping_tool", "inputSchema": {"type": "object"}}},
+				"toolsError": null,
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "broken-stdio",
+				"authStatus": "unsupported",
+				"runtimeStatus": "failed",
+				"tools": {},
+				"toolsError": "handshake failed",
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "legacy-peer",
+				"authStatus": "unknown",
+				"tools": {},
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "future-peer",
+				"authStatus": "bearerToken",
+				"runtimeStatus": "warmingUp",
+				"tools": {},
+				"toolsError": null,
+				"resources": [],
+				"resourceTemplates": []
+			}
+		],
+		"nextCursor": null
+	}`
+	c, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+		return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(payload)}
+	})
+
+	assertRows := func(label string, res *types.MCPServerStatusListResult) {
+		t.Helper()
+		if len(res.Data) != 4 {
+			t.Fatalf("%s: len(Data) = %d, want 4", label, len(res.Data))
+		}
+		dormant := res.Data[0]
+		if dormant.RuntimeStatus == nil || *dormant.RuntimeStatus != types.MCPServerRuntimeStatusNotStarted {
+			t.Fatalf("%s: dormant RuntimeStatus = %v, want %q", label, dormant.RuntimeStatus, types.MCPServerRuntimeStatusNotStarted)
+		}
+		if dormant.Tools["ping_tool"] == nil || dormant.ToolsError != nil {
+			t.Fatalf("%s: dormant expected cached tool with nil ToolsError, got %+v", label, dormant)
+		}
+		broken := res.Data[1]
+		if broken.RuntimeStatus == nil || *broken.RuntimeStatus != types.MCPServerRuntimeStatusFailed {
+			t.Fatalf("%s: broken RuntimeStatus = %v, want %q", label, broken.RuntimeStatus, types.MCPServerRuntimeStatusFailed)
+		}
+		if broken.ToolsError == nil || *broken.ToolsError != "handshake failed" {
+			t.Fatalf("%s: broken ToolsError = %v, want %q", label, broken.ToolsError, "handshake failed")
+		}
+		legacy := res.Data[2]
+		if legacy.RuntimeStatus != nil || legacy.ToolsError != nil {
+			t.Fatalf("%s: legacy expected nil RuntimeStatus and ToolsError, got %+v", label, legacy)
+		}
+		future := res.Data[3]
+		if future.RuntimeStatus == nil || *future.RuntimeStatus != types.MCPServerRuntimeStatus("warmingUp") || future.ToolsError != nil {
+			t.Fatalf("%s: future row = %+v, want runtimeStatus warmingUp and nil ToolsError", label, future)
+		}
+	}
+
+	first, err := c.ListMCPServerStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRows("ListMCPServerStatus", first)
+
+	paged, err := c.ListMCPServerStatusPage(t.Context(), &types.MCPServerStatusListOptions{
+		ThreadID:   "thread-1",
+		ServerName: "dormant-stdio",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRows("ListMCPServerStatusPage", paged)
+	assertThreadRequestMethods(t, observedThreadRequests(t, server), "mcpServerStatus/list", "mcpServerStatus/list")
+}
+
 func TestSetSandboxWritesCanonicalConfigKey(t *testing.T) {
 	t.Parallel()
 
