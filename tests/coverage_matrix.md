@@ -124,8 +124,8 @@ for newer provider behavior.
 | Compact → Run new turn | `TestIntInteract_CompactThenRun` | 🟡 codex 0.121.0 quirk — graceful skip |
 | Interrupt with no active turn → subsequent op works | `TestIntInteract_InterruptNoActiveTurn` | ✅ |
 | Batch write vs serial write equivalence | `TestIntInteract_BatchVsSerialEquivalence` | ✅ |
-| Thread cwd stored from ThreadOptions | `TestIntInteract_ThreadCwd_GitDiffUsesIt` | ✅ |
-| Thread cwd override via ResumeOptions | `TestIntInteract_ThreadCwd_ResumeCarriesCwd` | ✅ (skipped on empty thread) |
+| Effective thread cwd, legacy fallback, and unusable local paths | `TestClient_EffectiveThreadCwd`, `TestClient_LegacyResumeDoesNotUseLaunchCwd`, `TestThread_GitDiffUsesProviderCwd`, `TestThread_GitDiffRejectsUnusableCwdBeforeGit` | ✅ (unit) |
+| Persisted resume and fork checkout, loaded resume cwd readback, and local diff | `TestIntInteract_ThreadCwd_ProviderReadback` | 🔒 (one seed turn) |
 | WriteConfigValue(`hooks.*`) while HookCallback active | `TestIntegration_HookCallbackBlocksHooksConfigWrites` | ✅ |
 
 ## Summary

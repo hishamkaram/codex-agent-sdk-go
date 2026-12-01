@@ -48,7 +48,7 @@ func (s *Session) StartThread(ctx context.Context, request threadconfig.Creation
 
 // ResumeThread observes a provisional record before dispatch and reconciles
 // provider activity before publishing the resumed handle.
-func (s *Session) ResumeThread(ctx context.Context, requestedID string, params map[string]any, cwd, reasoningEffort string) (ThreadHandle, error) {
+func (s *Session) ResumeThread(ctx context.Context, requestedID string, params map[string]any, requestedCwd, reasoningEffort string) (ThreadHandle, error) {
 	params, err := s.hooks.ThreadParams(params)
 	if err != nil {
 		return ThreadHandle{}, fmt.Errorf("codex.Client.ResumeThread: %w", err)
@@ -79,6 +79,7 @@ func (s *Session) ResumeThread(ctx context.Context, requestedID string, params m
 		s.Threads().ReconcileRejectedResume(id, record)
 		return ThreadHandle{}, fmt.Errorf("codex.Client.ResumeThread: %w", policyErr)
 	}
+	cwd := threadconfig.DecodeResponseCwd(resp.Result, requestedCwd)
 	return s.registerThread(id, extractThreadModel(resp.Result), cwd, record), nil
 }
 

@@ -2,6 +2,12 @@
 
 Set thread options on `StartThread` or `ForkThread` to configure one conversation. An explicit option overrides the corresponding SDK default. If both are empty, the app-server resolves the setting. The SDK sends these options in the thread request and leaves the shared Codex configuration file alone.
 
+## Working directory
+
+`Thread.Cwd()` is a snapshot from the start, resume, or fork response. It preserves the app-server's effective path spelling. A loaded resume can keep its existing cwd when the request asks for a different one. When an older peer omits cwd, the SDK falls back to the path sent in that request. A resume with no explicit cwd has no request fallback, even if the client set `WithCwd`. An explicit empty, null, or non-string cwd leaves the snapshot empty outside the strict workspace policy check.
+
+`Thread.GitDiff()` uses the snapshot as a directory on the SDK host. See [the local GitDiff requirements](commands.md#diff--threadgitdiff-local-or-clientgitdifftoremote-wire).
+
 ## Web search and reasoning
 
 Use `WithWebSearchMode` and `WithReasoningEffort` for client defaults. Both `ThreadOptions` and `ResumeOptions` can supply a different value. Use a fresh app-server connection for a persisted thread when applying resume overrides. Codex 0.171.0 can rejoin an already loaded thread and keep its existing settings. If the resume reply reports a different reasoning effort, the SDK returns `*types.ThreadResumeSettingsMismatchError`. The reply has no web-search readback. For an SDK-specified reasoning effort, the SDK reads the thread's model before resuming and supplies that model in the request. If the peer cannot report a model, the SDK returns an error before resuming.

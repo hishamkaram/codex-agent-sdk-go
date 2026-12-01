@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
@@ -16,6 +18,12 @@ const maxDefaultGitDiffBytes = 1 << 20 // 1 MiB
 
 // GitDiff runs the requested local git command in cwd and captures its output.
 func GitDiff(ctx context.Context, cwd string, opts *types.GitDiffOptions) (*types.GitDiffResult, error) {
+	if cwd == "" {
+		return nil, errors.New("codex.Thread.GitDiff: thread cwd is empty")
+	}
+	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
+		return nil, errors.New("codex.Thread.GitDiff: thread cwd must be a valid absolute path on this host")
+	}
 	args := buildGitArgs(cwd, opts)
 	maxBytes := maxDefaultGitDiffBytes
 	if opts != nil && opts.MaxBytes > 0 {

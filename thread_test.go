@@ -117,6 +117,87 @@ func TestClient_ForkThread_ProviderContract(t *testing.T) {
 	}
 }
 
+func TestClient_EffectiveThreadCwd(t *testing.T) {
+	t.Parallel()
+
+	const providerCwd = "/provider/dir//project"
+	const requestedCwd = "requested/relative"
+	tests := []struct {
+		name      string
+		requested string
+		readback  string
+		want      string
+	}{
+		{name: "provider cwd with explicit request", requested: requestedCwd, readback: `,"cwd":"/provider/dir//project"`, want: providerCwd},
+		{name: "provider cwd with absent request", readback: `,"cwd":"/provider/dir//project"`, want: providerCwd},
+		{name: "relative provider cwd", requested: requestedCwd, readback: `,"cwd":"provider/relative"`, want: "provider/relative"},
+		{name: "legacy reply", requested: requestedCwd, want: requestedCwd},
+		{name: "legacy reply without request"},
+		{name: "null", requested: requestedCwd, readback: `,"cwd":null`},
+		{name: "empty", requested: requestedCwd, readback: `,"cwd":""`},
+		{name: "wrong type", requested: requestedCwd, readback: `,"cwd":{"path":"/provider/dir"}`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+				return jsonrpc.Response{
+					ID:     req.ID,
+					Result: json.RawMessage(`{"thread":{"id":"result","cwd":"/historical/nested"}` + test.readback + `}`),
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+
+			threadOptions := &types.ThreadOptions{Cwd: test.requested}
+			started, err := client.StartThread(ctx, threadOptions)
+			if err != nil || started.Cwd() != test.want {
+				t.Errorf("StartThread = %+v, %v, want cwd %q", started, err, test.want)
+			}
+			forked, _, err := client.ForkThread(ctx, "source", threadOptions)
+			if err != nil || forked.Cwd() != test.want {
+				t.Errorf("ForkThread = %+v, %v, want cwd %q", forked, err, test.want)
+			}
+			resumed, err := client.ResumeThread(ctx, "source", &types.ResumeOptions{Cwd: test.requested})
+			if err != nil || resumed.Cwd() != test.want {
+				t.Errorf("ResumeThread = %+v, %v, want cwd %q", resumed, err, test.want)
+			}
+
+			wire := observedThreadRequests(t, server)
+			assertThreadRequestMethods(t, wire, "thread/start", "thread/fork", "thread/resume")
+			if test.requested == "" {
+				assertThreadConfigJSON(t, wire[0].Params, `{"sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[1].Params, `{"threadId":"source","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[2].Params, `{"threadId":"source"}`)
+			} else {
+				assertThreadConfigJSON(t, wire[0].Params, `{"cwd":"requested/relative","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[1].Params, `{"threadId":"source","cwd":"requested/relative","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[2].Params, `{"threadId":"source","cwd":"requested/relative"}`)
+			}
+		})
+	}
+}
+
+func TestClient_LegacyResumeDoesNotUseLaunchCwd(t *testing.T) {
+	t.Parallel()
+
+	client, server := setupMockClient(t, types.NewCodexOptions().WithCwd(t.TempDir()), func(req jsonrpc.Request) jsonrpc.Response {
+		return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"thread":{"id":"saved"}}`)}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	thread, err := client.ResumeThread(ctx, "saved", nil)
+	if err != nil || thread.Cwd() != "" {
+		t.Fatalf("ResumeThread = %+v, %v, want unavailable cwd", thread, err)
+	}
+	wire := observedThreadRequests(t, server)
+	assertThreadRequestMethods(t, wire, "thread/resume")
+	assertThreadConfigJSON(t, wire[0].Params, `{"threadId":"saved"}`)
+}
+
 const canonicalTestThreadID = "67e55044-10b1-426f-9247-bb680e5fe0c8"
 
 func TestClient_AliasResumeFencesCanonicalHandle(t *testing.T) {
