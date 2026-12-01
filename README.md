@@ -167,13 +167,13 @@ without proving both lifecycles against the installed CLI.
 ### Approval callback
 
 ```go
-opts = opts.WithApprovalCallback(func(ctx context.Context, req types.ApprovalRequest) types.ApprovalDecision {
-	if r, ok := req.(*types.CommandExecutionApprovalRequest); ok {
-		if isSafeCommand(r.Command) {
-			return types.ApprovalAccept{}
-		}
+opts = opts.WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+	command, ok := req.(*types.CommandExecutionApprovalRequest)
+	if !ok || command.Kind != types.CommandApprovalCommand ||
+		command.EnvironmentID != nil || command.NetworkApprovalContext != nil {
+		return types.ApprovalDeny{Reason: "approval context requires separate review"}
 	}
-	return types.ApprovalDeny{Reason: "not on allowlist"}
+	return types.ApprovalDeny{Reason: "command requires explicit approval"}
 })
 ```
 

@@ -332,7 +332,9 @@ cancellation and reuse contract.
 - Vendored schema: `internal/events/testdata/schema/codex_app_server_protocol.v2.schemas.json`
   (stable Codex 0.171.0, from `codex --enable hooks app-server generate-json-schema`).
   The aggregate matches the [official tagged schema](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.v2.schemas.json).
-  Earlier fixtures retain their original protocol shapes.
+  The separate `CommandExecutionRequestApprovalParams.json` fixture comes
+  from native Codex 0.172.0 schema generation. Other split fixtures retain
+  their original protocol shapes.
 - `internal/jsonrpc/types.go` — envelope types
 - `internal/events/parser.go` — method → event dispatch
 - `internal/events/items.go` — item.type → ThreadItem dispatch

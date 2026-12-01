@@ -4,6 +4,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Expose provider command approval kind, callback and environment identity,
+  network context, and advisory payloads.
 - Expose the CLI-resolved thread model through `Thread.Model()`, including
   account defaults selected when `thread/start` omits a model override.
 - Preserve provider terminal failure text on `TurnCompleted.Error`.
