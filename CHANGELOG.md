@@ -4,6 +4,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Preserve app enablement, accessibility, and provider metadata, and add
+  bounded app pagination and explicit page options.
 - Expose provider model capabilities, service tiers, and access-program
   metadata in both model listing methods.
 - Configure MCP required policy and startup readiness per server, and expose

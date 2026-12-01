@@ -72,16 +72,23 @@ func (c *Client) ListMCPServerStatusPage(ctx context.Context, opts *types.MCPSer
 	return commands.ListMCPServerStatusPage(ctx, c.sendRaw, opts)
 }
 
-// ListApps returns the connectors / apps available to the current
-// principal. Maps to slash command /apps.
-//
-// CAVEAT: in codex 0.121.0 with ChatGPT auth, the upstream
-// chatgpt.com endpoint frequently returns HTTP 403 Forbidden,
-// surfacing as an *types.RPCError with code -32603. Callers should
-// inspect the returned error and degrade gracefully (e.g., hide the
-// /apps surface in their UI).
+// ErrAppPagination indicates that the app inventory returned a repeated
+// cursor or exceeded the SDK's pagination bound.
+var ErrAppPagination = errors.New("codex app pagination invalid")
+
+// ListApps returns the complete experimental app inventory in server order
+// for the provider's default filters. It follows up to 100 pages and returns
+// nil data if any page fails. Use ListAppsPage to control pagination or filters.
+// Provider authorization errors, including upstream HTTP 403, are returned
+// as typed RPC errors.
 func (c *Client) ListApps(ctx context.Context) ([]types.AppInfo, error) {
-	return commands.ListApps(ctx, c.sendRaw)
+	return commands.ListApps(ctx, c.sendRaw, ErrAppPagination)
+}
+
+// ListAppsPage requests one page of the experimental app inventory. Pass the
+// previous page's NextCursor and the same options to continue.
+func (c *Client) ListAppsPage(ctx context.Context, opts *types.AppListOptions) (*types.AppListResult, error) {
+	return commands.ListAppsPage(ctx, c.sendRaw, opts)
 }
 
 // ListSkills returns every skill discovered across system, user, and
