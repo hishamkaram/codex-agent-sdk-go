@@ -7,8 +7,9 @@ v0.4.0 surface has a live-CLI integration test or an explicit
 
 The full command matrix was verified against **codex 0.121.0** on
 **2026-04-19**. Historical parser validation covered Codex 0.144.1 on
-**2026-07-12**. See the targeted [Codex 0.171.0 checks](#codex-01710-contracts)
-for the current pinned schema baseline.
+**2026-07-12**. See the [Codex 0.171.0 contracts](#codex-01710-contracts)
+for the pinned schema baseline and the [Codex 0.172.0 runtime checks](#codex-01720-runtime-checks)
+for newer provider behavior.
 
 ## Legend
 
@@ -176,4 +177,19 @@ Codex home.
 ```bash
 CODEX_SDK_0171_CLI=/absolute/path/to/codex \
   GOWORK=off go test -tags=integration -count=1 ./tests -run '^TestCodex0171(SandboxConfiguration|MCPConfiguration|ApprovedPlanHandoff)$' -v
+```
+
+## Codex 0.172.0 runtime checks
+
+### Config write overrides
+
+`TestCodex0172ConfigWriteOverride` uses a native Codex 0.172.0 executable and a
+disposable `HOME` and `CODEX_HOME` without authentication. It verifies that
+`WriteConfigValue` returns the session override metadata, both writes persist,
+`SetModel` returns a typed override error, and `ReadConfig` still reports the
+effective session model.
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -race -v -tags=integration -count=1 ./tests -run '^TestCodex0172ConfigWriteOverride$'
 ```
