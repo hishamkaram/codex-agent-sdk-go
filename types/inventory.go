@@ -166,6 +166,17 @@ type AppScreenshot struct {
 	UserPrompt string  `json:"userPrompt"`
 }
 
+// SkillsListOptions configures Client.ListSkillsWithOptions.
+//
+// Nil or empty Cwds omits `cwds` so Codex discovers skills for the provider's
+// default working directory. Explicit Cwds are sent in caller order. Nil
+// ForceReload omits `forceReload`; an explicit false or true is forwarded
+// verbatim.
+type SkillsListOptions struct {
+	Cwds        []string `json:"cwds,omitempty"`
+	ForceReload *bool    `json:"forceReload,omitempty"`
+}
+
 // SkillsListResult is the response of `skills/list`. Codex returns
 // skills GROUPED BY discovery directory — each top-level row covers
 // one cwd's discovered skills. To get a flat list, iterate
@@ -194,9 +205,8 @@ type Skill struct {
 	Name string `json:"name"`
 	// Path is the absolute path to the SKILL.md or SKILL.json file.
 	Path string `json:"path,omitempty"`
-	// Scope says where the skill was discovered. Observed values:
-	// "system" (codex built-in), "user" ($HOME/.agents/skills),
-	// "project" (./.agents/skills).
+	// Scope preserves the provider's discovery scope string. Codex 0.172.0
+	// defines "user", "repo", "system", and "admin".
 	Scope string `json:"scope,omitempty"`
 	// Enabled is the merged config setting (defaults to true unless
 	// the user has disabled the skill via skills/config/write).
@@ -204,6 +214,13 @@ type Skill struct {
 	// Description is the long-form description used by codex's
 	// trigger logic to decide when to load the skill.
 	Description string `json:"description,omitempty"`
+	// ShortDescription is the legacy short_description from SKILL.md when
+	// present. Prefer Interface.ShortDescription when both are populated.
+	ShortDescription *string `json:"shortDescription,omitempty"`
+	// PluginID identifies the owning plugin (matching PluginSummary.id) when
+	// known. Nil when the skill is not plugin-owned or omitted by older
+	// providers.
+	PluginID *string `json:"pluginId,omitempty"`
 	// Interface is the user-facing metadata (display name, icons,
 	// short description, default prompt).
 	Interface *SkillInterface `json:"interface,omitempty"`
@@ -220,6 +237,12 @@ type SkillInterface struct {
 	BrandColor       *string `json:"brandColor,omitempty"`
 	IconLarge        string  `json:"iconLarge,omitempty"`
 	IconSmall        string  `json:"iconSmall,omitempty"`
+	// IconLargeURL is the remote large icon URL from the plugin catalog when
+	// reported by the provider.
+	IconLargeURL *string `json:"iconLargeUrl,omitempty"`
+	// IconSmallURL is the remote small icon URL from the plugin catalog when
+	// reported by the provider.
+	IconSmallURL *string `json:"iconSmallUrl,omitempty"`
 }
 
 // SkillDependencies declares external dependencies. Currently only

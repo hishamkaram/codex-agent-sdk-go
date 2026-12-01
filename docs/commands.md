@@ -177,7 +177,7 @@ ReviewTarget variants:
 | Model picker | `Client.ListModels(ctx)` | Complete inventory in server order, up to 100 pages. |
 | `/ps` | `Client.ListBackgroundTerminals(ctx, threadID)` | Complete bounded pagination; requires the schema-proven experimental inventory capability |
 | `/apps` | `Client.ListApps(ctx)` | Complete experimental app inventory in server order, up to 100 pages. |
-| `/plugins` | `Client.ListSkills()` | Grouped by cwd; iterate `[]SkillsCwdGroup` |
+| `/plugins` | `Client.ListSkills(ctx)` / `Client.ListSkillsWithOptions(ctx, opts)` | Grouped by cwd; iterate `[]SkillsCwdGroup` |
 | `/debug-config` | `Client.ReadConfig()` | Wrapped under `config.*`; use `Config.Raw` map for fields the SDK doesn't curate. Object-form `approval_policy` is normalized to curated `"granular"` while the raw JSON stays in `Config.Raw["approval_policy"]` |
 
 Use `ListModelsPage(ctx, opts)` and `ListMCPServerStatusPage(ctx, opts)`
@@ -207,6 +207,15 @@ unreported. Canonical `isEnabled` takes precedence over legacy `enabled`;
 if neither is reported, `Enabled` retains its legacy false value. Catalog
 version is available at `AppMetadata.Version`. The legacy `Source` and
 `Version` fields keep their existing meanings.
+
+Use `ListSkillsWithOptions(ctx, opts)` to query one or more working
+directories in caller order or to bypass Codex's skills cache with
+`ForceReload`. Nil or zero options omit `cwds` so Codex uses the provider's
+default working directory, while `ListSkills(ctx)` preserves
+`CodexOptions.DefaultCwd`. `Skill` preserves optional provider-reported
+`PluginID` and legacy `ShortDescription`, and `SkillInterface` preserves
+optional `IconSmallURL` and `IconLargeURL` alongside local icon paths,
+dependencies, and per-group parse errors.
 
 ## Thread lifecycle
 

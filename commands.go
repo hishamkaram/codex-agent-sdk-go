@@ -96,6 +96,11 @@ func (c *Client) ListAppsPage(ctx context.Context, opts *types.AppListOptions) (
 // — each top-level entry covers one cwd's worth of skills, plus any
 // parse errors encountered for SKILL.md files in that directory.
 //
+// When CodexOptions.DefaultCwd is set, ListSkills requests that single cwd;
+// otherwise it sends an empty request and uses the provider's default working
+// directory. Use ListSkillsWithOptions to select multiple cwds, rely on the
+// provider default cwd independently of DefaultCwd, or force a cache reload.
+//
 // To get a flat list, concatenate Skills across every group. Most
 // callers keep the grouping to display per-scope breakdowns matching
 // the TUI.
@@ -107,6 +112,19 @@ func (c *Client) ListSkills(ctx context.Context) ([]types.SkillsCwdGroup, error)
 		cwd = c.opts.DefaultCwd
 	}
 	return commands.ListSkills(ctx, c.sendRaw, cwd)
+}
+
+// ListSkillsWithOptions queries `skills/list` with explicit discovery options.
+//
+// Unlike ListSkills, nil or zero options omit `cwds` so Codex uses the
+// provider's default working directory rather than projecting
+// CodexOptions.DefaultCwd. Explicit Cwds are forwarded in caller order, and
+// an explicit ForceReload value (false or true) is forwarded verbatim.
+//
+// Codex owns discovery paths, cache invalidation, grouping, and plugin
+// ownership metadata. Read-only.
+func (c *Client) ListSkillsWithOptions(ctx context.Context, opts *types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	return commands.ListSkillsWithOptions(ctx, c.sendRaw, opts)
 }
 
 // ReadAccount returns the authenticated principal's identity (auth

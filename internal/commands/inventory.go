@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
@@ -166,21 +167,37 @@ func listAppsPage(ctx context.Context, send Send, callerName string, params type
 }
 
 func ListSkills(ctx context.Context, send Send, defaultCwd string) ([]types.SkillsCwdGroup, error) {
-	resp, err := send(ctx, "ListSkills", "skills/list", buildSkillsListParams(defaultCwd))
+	var opts types.SkillsListOptions
+	if defaultCwd != "" {
+		opts.Cwds = []string{defaultCwd}
+	}
+	return listSkills(ctx, send, "ListSkills", opts)
+}
+
+func ListSkillsWithOptions(ctx context.Context, send Send, opts *types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	return listSkills(ctx, send, "ListSkillsWithOptions", snapshotSkillsListOptions(opts))
+}
+
+func listSkills(ctx context.Context, send Send, callerName string, params types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	resp, err := send(ctx, callerName, "skills/list", params)
 	if err != nil {
 		return nil, err
 	}
 	var result types.SkillsListResult
 	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("codex.Client.ListSkills: decode response: %w", err)
+		return nil, fmt.Errorf("codex.Client.%s: decode response: %w", callerName, err)
 	}
 	return result.Data, nil
 }
 
-func buildSkillsListParams(defaultCwd string) map[string]any {
-	params := map[string]any{}
-	if defaultCwd != "" {
-		params["cwds"] = []string{defaultCwd}
+func snapshotSkillsListOptions(opts *types.SkillsListOptions) types.SkillsListOptions {
+	if opts == nil {
+		return types.SkillsListOptions{}
 	}
-	return params
+	snapshot := types.SkillsListOptions{Cwds: slices.Clone(opts.Cwds)}
+	if opts.ForceReload != nil {
+		forceReload := *opts.ForceReload
+		snapshot.ForceReload = &forceReload
+	}
+	return snapshot
 }

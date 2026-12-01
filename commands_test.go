@@ -35,6 +35,10 @@ func TestClientCommands_NotConnected(t *testing.T) {
 		}},
 		{"ListApps", func(c *Client) error { _, err := c.ListApps(context.Background()); return err }},
 		{"ListSkills", func(c *Client) error { _, err := c.ListSkills(context.Background()); return err }},
+		{"ListSkillsWithOptions", func(c *Client) error {
+			_, err := c.ListSkillsWithOptions(context.Background(), nil)
+			return err
+		}},
 		{"ReadAccount", func(c *Client) error { _, err := c.ReadAccount(context.Background()); return err }},
 		{"ReadRateLimits", func(c *Client) error { _, err := c.ReadRateLimits(context.Background()); return err }},
 		{"GetAuthStatus", func(c *Client) error { _, err := c.GetAuthStatus(context.Background()); return err }},
