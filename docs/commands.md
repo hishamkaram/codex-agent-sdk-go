@@ -57,6 +57,22 @@ if len(models) > 0 {
 }
 ```
 
+Both list methods expose provider catalog metadata through `types.ModelInfo`.
+
+- `MultiAgentVersion` reports `"disabled"`, `"v1"`, `"v2"`, or a future
+  wire string. `nil` stays distinct from explicit `"disabled"`.
+- `ServiceTiers` preserves provider order and each tier's ID, name, and
+  description. An explicit `[]` decodes as a non-nil empty slice.
+- `DefaultServiceTier` and `ModelSpecialty` are optional catalog strings.
+- `AvailableAccessPrograms` lists provider-advertised `Cyber` values and
+  optional `DaybreakAvailability` from the Codex 0.172.0 schema. `nil` stays
+  distinct from explicit `"default"`. The SDK retains future enum strings.
+
+`AdditionalSpeedTiers` (deprecated in favor of `ServiceTiers`) and
+`SupportsPersonality` (deprecated and always `false` in the Codex 0.171.0
+and 0.172.0 schemas) preserve reported values for compatibility. The app-server
+enforces authorization and runtime turn-selection rules and capability checks.
+
 ### `/permissions` → `Client.SetApprovalPolicy`
 
 ```go
