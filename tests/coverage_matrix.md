@@ -233,3 +233,17 @@ disposable Codex home.
 CODEX_SDK_0172_CLI=/absolute/path/to/codex \
   GOWORK=off go test -tags=integration -count=1 . -run '^TestCodex0172ModelInventoryWireProjection$' -v
 ```
+
+### Scoped skill inventory
+
+| Behavior | Evidence |
+|---|---|
+| Scoped skill inventory and reload | `TestCodex0172SkillInventoryAndReload` queries two isolated local projects with inert fixture skills over one SDK connection, edits one skill on disk, calls `ListSkillsWithOptions` with `ForceReload: true`, confirms updated contents and project association, and confirms `ListSkills` preserves `DefaultCwd`. Plugin-owned metadata (`pluginId`, legacy `shortDescription`, `iconSmallUrl`, `iconLargeUrl`), nullable/omitted legacy fields, duplicate names across groups, dependencies, and independent parse errors are verified separately through independent Codex 0.172.0 schema fixtures without requiring external plugin installation. |
+
+Run the isolated skill inventory check against a directly launched native
+Codex 0.172.0 binary:
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -tags=integration -count=1 ./tests -run '^TestCodex0172SkillInventoryAndReload$' -v
+```
