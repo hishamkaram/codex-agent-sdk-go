@@ -1,6 +1,10 @@
 package types
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
 
 // MCPServerStatusDetail controls how much data a status page fetches.
 type MCPServerStatusDetail string
@@ -73,32 +77,93 @@ type MCPServerStatus struct {
 	ResourceTemplates []json.RawMessage `json:"resourceTemplates,omitempty"`
 }
 
-// AppListResult is the response of `app/list`. This is the
-// programmatic equivalent of TUI `/apps`.
-//
-// CAVEAT: in v0.121.0 against ChatGPT auth, this often errors with
-// HTTP 403 Forbidden upstream. The error surfaces as a JSON-RPC error
-// (RPCError code -32603) with a Cloudflare interstitial in the
-// message. The SDK exposes the method but documents that it requires
-// elevated workspace permissions.
-//
-// Wire shape (when successful — UNVERIFIED, structure based on docs):
-//
-//	{"data": [<AppInfo>, ...]}
-type AppListResult struct {
-	Data []AppInfo `json:"data"`
+// AppListOptions selects one page of app/list. Nil options use provider
+// defaults. A non-nil ForceRefetch sends its value, including explicit false.
+type AppListOptions struct {
+	Cursor       *string `json:"cursor,omitempty"`
+	Limit        *uint32 `json:"limit,omitempty"`
+	ThreadID     string  `json:"threadId,omitempty"`
+	ForceRefetch *bool   `json:"forceRefetch,omitempty"`
 }
 
-// AppInfo is one entry in app/list. The exact field set is unverified
-// because all probe attempts returned 403; the type is permissive.
+// AppListResult is one page of app/list. A nil NextCursor marks the last
+// page. Otherwise, pass the exact cursor and the same options to continue.
+type AppListResult struct {
+	Data       []AppInfo `json:"data"`
+	NextCursor *string   `json:"nextCursor,omitempty"`
+}
+
+// AppInfo is one entry in the experimental app/list inventory.
 type AppInfo struct {
-	ID          string          `json:"id,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	Description string          `json:"description,omitempty"`
-	Source      string          `json:"source,omitempty"` // "local" | "marketplace"
-	Version     string          `json:"version,omitempty"`
-	Enabled     bool            `json:"enabled,omitempty"`
-	Raw         json.RawMessage `json:"-"` // populated post-decode for forward-compat
+	ID          string `json:"id,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source,omitempty"`  // legacy source
+	Version     string `json:"version,omitempty"` // legacy version
+	// Enabled reflects provider isEnabled, falling back to legacy enabled.
+	// An unreported setting retains the legacy false value.
+	Enabled bool `json:"enabled,omitempty"`
+	// IsAccessible is the separately reported accessibility. Nil means unreported.
+	IsAccessible        *bool        `json:"isAccessible,omitempty"`
+	DistributionChannel *string      `json:"distributionChannel,omitempty"`
+	AppMetadata         *AppMetadata `json:"appMetadata,omitempty"`
+	// Raw owns a copy of the complete provider object, including unrecognized fields.
+	Raw json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON prefers current provider enablement and preserves the legacy
+// public JSON representation on marshal.
+func (a *AppInfo) UnmarshalJSON(data []byte) error {
+	type fields AppInfo
+	var wire *struct {
+		fields
+		LegacyEnabled json.RawMessage `json:"enabled"`
+		IsEnabled     *bool           `json:"isEnabled"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode app: %w", err)
+	}
+	if wire == nil {
+		return fmt.Errorf("decode app: expected an object")
+	}
+	switch {
+	case wire.IsEnabled != nil:
+		wire.Enabled = *wire.IsEnabled
+	case wire.LegacyEnabled != nil:
+		if err := json.Unmarshal(wire.LegacyEnabled, &wire.Enabled); err != nil {
+			return fmt.Errorf("decode legacy app enablement: %w", err)
+		}
+	}
+	*a = AppInfo(wire.fields)
+	a.Raw = bytes.Clone(data)
+	return nil
+}
+
+// AppMetadata carries the provider's nested appMetadata descriptor.
+type AppMetadata struct {
+	Version                    *string         `json:"version,omitempty"`
+	VersionID                  *string         `json:"versionId,omitempty"`
+	VersionNotes               *string         `json:"versionNotes,omitempty"`
+	Categories                 []string        `json:"categories,omitempty"`
+	SubCategories              []string        `json:"subCategories,omitempty"`
+	Developer                  *string         `json:"developer,omitempty"`
+	FirstPartyRequiresInstall  *bool           `json:"firstPartyRequiresInstall,omitempty"`
+	Review                     *AppReview      `json:"review,omitempty"`
+	Screenshots                []AppScreenshot `json:"screenshots,omitempty"`
+	SEODescription             *string         `json:"seoDescription,omitempty"`
+	ShowInComposerWhenUnlinked *bool           `json:"showInComposerWhenUnlinked,omitempty"`
+}
+
+// AppReview reports the provider's review status.
+type AppReview struct {
+	Status string `json:"status"`
+}
+
+// AppScreenshot describes a screenshot in the provider's app catalog.
+type AppScreenshot struct {
+	FileID     *string `json:"fileId,omitempty"`
+	URL        *string `json:"url,omitempty"`
+	UserPrompt string  `json:"userPrompt"`
 }
 
 // SkillsListResult is the response of `skills/list`. Codex returns

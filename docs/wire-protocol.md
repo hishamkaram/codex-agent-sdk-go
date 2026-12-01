@@ -41,6 +41,7 @@ field names preferred in this order: flat > nested.
 | `thread/fork` | `{threadId,…,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
+| `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |
 | `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |

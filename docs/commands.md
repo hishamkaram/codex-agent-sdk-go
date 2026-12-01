@@ -176,7 +176,7 @@ ReviewTarget variants:
 | `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration; `RuntimeStatus` and `ToolsError` reflect peer-reported thread-runtime state. |
 | Model picker | `Client.ListModels(ctx)` | Complete inventory in server order, up to 100 pages. |
 | `/ps` | `Client.ListBackgroundTerminals(ctx, threadID)` | Complete bounded pagination; requires the schema-proven experimental inventory capability |
-| `/apps` | `Client.ListApps()` | **Caveat:** often 403s on ChatGPT auth (upstream Cloudflare) |
+| `/apps` | `Client.ListApps(ctx)` | Complete experimental app inventory in server order, up to 100 pages. |
 | `/plugins` | `Client.ListSkills()` | Grouped by cwd; iterate `[]SkillsCwdGroup` |
 | `/debug-config` | `Client.ReadConfig()` | Wrapped under `config.*`; use `Config.Raw` map for fields the SDK doesn't curate. Object-form `approval_policy` is normalized to curated `"granular"` while the raw JSON stays in `Config.Raw["approval_policy"]` |
 
@@ -191,6 +191,22 @@ while the connection is unavailable. An inventory request can also start
 a dormant server if the provider needs a live connection to answer.
 `ListModels` returns an error with nil inventory if a page fails, a cursor
 repeats, or the 100-page bound is exceeded.
+
+For app inventory, opt into experimental methods with
+`WithExperimentalAPI(true)` before connecting. Use `ListAppsPage(ctx, opts)`
+to set a thread ID for feature scoping, set a page limit, or request a cache
+refresh with `ForceRefetch`. Pass the same options and exact `NextCursor`
+to continue. `ListApps` follows every page with default filters and returns nil
+inventory if any page fails. A repeated cursor or more than 100 pages returns
+an error matching `ErrAppPagination`. Provider errors such as upstream 403
+remain inspectable as `*types.RPCError`.
+
+`Enabled` reports configuration enablement and `IsAccessible` reports
+provider accessibility separately. A nil accessibility field means it was
+unreported. Canonical `isEnabled` takes precedence over legacy `enabled`;
+if neither is reported, `Enabled` retains its legacy false value. Catalog
+version is available at `AppMetadata.Version`. The legacy `Source` and
+`Version` fields keep their existing meanings.
 
 ## Thread lifecycle
 

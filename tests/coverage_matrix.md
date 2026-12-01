@@ -36,7 +36,8 @@ for newer provider behavior.
 | `ListMCPServerStatus` | happy path | `TestIntCmd_ListMCPServerStatus_Happy` | ✅ |
 | `ListMCPServerStatus` | closed client | `TestIntCmd_ListMCPServerStatus_ClosedClient` | ✅ |
 | `ListMCPServerStatus` | OAuth-pending server (`authStatus=notLoggedIn`) | `TestIntCmd_ListMCPServerStatus_OAuthPending` | ✅ |
-| `ListApps` | happy or 403 auth error | `TestIntCmd_ListApps_HappyOrAuthError` | ✅ |
+| `ListApps` | Native app metadata projection when available, typed provider errors otherwise | `TestIntCmd_ListApps_HappyOrAuthError` | ✅ |
+| `ListApps` / `ListAppsPage` | Controlled peer coverage for app metadata, cursor/filters, bounds, and failed pages | `TestListApps*` | ✅ |
 | `ListApps` | closed client | `TestIntCmd_ListApps_ClosedClient` | ✅ |
 | `ListSkills` | happy path | `TestIntCmd_ListSkills_Happy` | ✅ |
 | `ListSkills` | closed client | `TestIntCmd_ListSkills_ClosedClient` | ✅ |
