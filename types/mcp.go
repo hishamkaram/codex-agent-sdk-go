@@ -33,12 +33,24 @@ const (
 	MCPHTTPAuthEMA     MCPHTTPAuth = "ema_auth"
 )
 
+// MCPStartupReadiness selects whether MCP server startup requires a live
+// connection or may accept a valid cached tool catalog while connecting.
+// Codex owns startup and catalog caching; omission uses the provider default.
+type MCPStartupReadiness string
+
+const (
+	MCPStartupReadinessConnection MCPStartupReadiness = "connection"
+	MCPStartupReadinessCatalog    MCPStartupReadiness = "catalog"
+)
+
 // McpStdioConfig spawns a local subprocess that speaks MCP over stdio.
 // See [McpServerConfig] for SDK encoding and legacy JSON compatibility.
 type McpStdioConfig struct {
 	Command              string              `json:"command"`
 	Args                 []string            `json:"args,omitempty"`
 	EnvironmentVariables map[string]string   `json:"environment_variables,omitempty"`
+	Required             *bool               `json:"required,omitempty"`
+	StartupReadiness     MCPStartupReadiness `json:"startup_readiness,omitempty"`
 	StartupTimeoutMs     int                 `json:"startup_timeout_ms,omitempty"`
 	ToolTimeoutMs        int                 `json:"tool_timeout_ms,omitempty"`
 	ToolApprovalMode     MCPToolApprovalMode `json:"-"`
@@ -61,6 +73,8 @@ type McpStreamableHTTPConfig struct {
 	BearerTokenEnvVar string              `json:"-"`
 	OAuthCallbackURI  string              `json:"oauth_callback_uri,omitempty"`
 	Headers           map[string]string   `json:"headers,omitempty"`
+	Required          *bool               `json:"required,omitempty"`
+	StartupReadiness  MCPStartupReadiness `json:"startup_readiness,omitempty"`
 	StartupTimeoutMs  int                 `json:"startup_timeout_ms,omitempty"`
 	ToolTimeoutMs     int                 `json:"tool_timeout_ms,omitempty"`
 	ToolApprovalMode  MCPToolApprovalMode `json:"-"`

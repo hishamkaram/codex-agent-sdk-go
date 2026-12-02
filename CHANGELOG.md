@@ -4,6 +4,20 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 
 ## [Unreleased]
 
+- Support scoped skill listing and explicit refresh while preserving provider
+  plugin identity and legacy defaults.
+- Preserve app enablement, accessibility, and provider metadata, and add
+  bounded app pagination and explicit page options.
+- Expose provider model capabilities, service tiers, and access-program
+  metadata in both model listing methods.
+- Configure MCP required policy and startup readiness per server, and expose
+  provider runtime status and tool discovery errors.
+- Use the provider effective working directory for start, resume and fork, and
+  constrain local GitDiff to usable absolute checkout paths.
+- Surface overridden configuration writes in the model, reasoning and approval
+  setters, and preserve provider metadata on generic writes.
+- Expose provider command approval kind, callback and environment identity,
+  network context, and advisory payloads.
 - Expose the CLI-resolved thread model through `Thread.Model()`, including
   account defaults selected when `thread/start` omits a model override.
 - Preserve provider terminal failure text on `TurnCompleted.Error`.

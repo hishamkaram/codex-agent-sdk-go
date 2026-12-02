@@ -44,7 +44,8 @@ Codex's app-server exposes a JSON-RPC 2.0 protocol over stdio — bidirectional,
 
 - Go at or above the minimum declared by the `go` directive in [go.mod](go.mod)
 - Codex CLI installed: `npm install -g @openai/codex` (or your distro's equivalent)
-  - CLI compatibility floor: `0.144.1`. The current [wire schema baseline](docs/wire-protocol.md#references) and focused [integration checks](tests/coverage_matrix.md#codex-01710-contracts) use `0.171.0`.
+  - CLI compatibility floor: `0.144.1`. The [wire schema baseline](docs/wire-protocol.md#references) is pinned to `0.171.0`.
+  - See the pinned [0.171.0 contracts](tests/coverage_matrix.md#codex-01710-contracts) and [0.172.0 runtime checks](tests/coverage_matrix.md#codex-01720-runtime-checks).
   - Optional child-agent and background-terminal controls are enabled only when `DiscoverRuntimeFeatures` proves their exact methods and response shapes from the installed CLI schemas. A version string alone never enables them.
 - Auth (one of):
   - `OPENAI_API_KEY` environment variable (pay-per-token)
@@ -167,13 +168,13 @@ without proving both lifecycles against the installed CLI.
 ### Approval callback
 
 ```go
-opts = opts.WithApprovalCallback(func(ctx context.Context, req types.ApprovalRequest) types.ApprovalDecision {
-	if r, ok := req.(*types.CommandExecutionApprovalRequest); ok {
-		if isSafeCommand(r.Command) {
-			return types.ApprovalAccept{}
-		}
+opts = opts.WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+	command, ok := req.(*types.CommandExecutionApprovalRequest)
+	if !ok || command.Kind != types.CommandApprovalCommand ||
+		command.EnvironmentID != nil || command.NetworkApprovalContext != nil {
+		return types.ApprovalDeny{Reason: "approval context requires separate review"}
 	}
-	return types.ApprovalDeny{Reason: "not on allowlist"}
+	return types.ApprovalDeny{Reason: "command requires explicit approval"}
 })
 ```
 

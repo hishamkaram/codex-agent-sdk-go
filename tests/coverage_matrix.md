@@ -7,8 +7,9 @@ v0.4.0 surface has a live-CLI integration test or an explicit
 
 The full command matrix was verified against **codex 0.121.0** on
 **2026-04-19**. Historical parser validation covered Codex 0.144.1 on
-**2026-07-12**. See the targeted [Codex 0.171.0 checks](#codex-01710-contracts)
-for the current pinned schema baseline.
+**2026-07-12**. See the [Codex 0.171.0 contracts](#codex-01710-contracts)
+for the pinned schema baseline and the [Codex 0.172.0 runtime checks](#codex-01720-runtime-checks)
+for newer provider behavior.
 
 ## Legend
 
@@ -35,7 +36,8 @@ for the current pinned schema baseline.
 | `ListMCPServerStatus` | happy path | `TestIntCmd_ListMCPServerStatus_Happy` | ✅ |
 | `ListMCPServerStatus` | closed client | `TestIntCmd_ListMCPServerStatus_ClosedClient` | ✅ |
 | `ListMCPServerStatus` | OAuth-pending server (`authStatus=notLoggedIn`) | `TestIntCmd_ListMCPServerStatus_OAuthPending` | ✅ |
-| `ListApps` | happy or 403 auth error | `TestIntCmd_ListApps_HappyOrAuthError` | ✅ |
+| `ListApps` | Native app metadata projection when available, typed provider errors otherwise | `TestIntCmd_ListApps_HappyOrAuthError` | ✅ |
+| `ListApps` / `ListAppsPage` | Controlled peer coverage for app metadata, cursor/filters, bounds, and failed pages | `TestListApps*` | ✅ |
 | `ListApps` | closed client | `TestIntCmd_ListApps_ClosedClient` | ✅ |
 | `ListSkills` | happy path | `TestIntCmd_ListSkills_Happy` | ✅ |
 | `ListSkills` | closed client | `TestIntCmd_ListSkills_ClosedClient` | ✅ |
@@ -123,8 +125,8 @@ for the current pinned schema baseline.
 | Compact → Run new turn | `TestIntInteract_CompactThenRun` | 🟡 codex 0.121.0 quirk — graceful skip |
 | Interrupt with no active turn → subsequent op works | `TestIntInteract_InterruptNoActiveTurn` | ✅ |
 | Batch write vs serial write equivalence | `TestIntInteract_BatchVsSerialEquivalence` | ✅ |
-| Thread cwd stored from ThreadOptions | `TestIntInteract_ThreadCwd_GitDiffUsesIt` | ✅ |
-| Thread cwd override via ResumeOptions | `TestIntInteract_ThreadCwd_ResumeCarriesCwd` | ✅ (skipped on empty thread) |
+| Effective thread cwd, legacy fallback, and unusable local paths | `TestClient_EffectiveThreadCwd`, `TestClient_LegacyResumeDoesNotUseLaunchCwd`, `TestThread_GitDiffUsesProviderCwd`, `TestThread_GitDiffRejectsUnusableCwdBeforeGit` | ✅ (unit) |
+| Persisted resume and fork checkout, loaded resume cwd readback, and local diff | `TestIntInteract_ThreadCwd_ProviderReadback` | 🔒 (one seed turn) |
 | WriteConfigValue(`hooks.*`) while HookCallback active | `TestIntegration_HookCallbackBlocksHooksConfigWrites` | ✅ |
 
 ## Summary
@@ -155,6 +157,23 @@ CODEX_SDK_LOGOUT_OK=1 CODEX_SDK_FEEDBACK_OK=1 \
 CODEX_SDK_PROBE=1 go test -tags=integration -count=1 -p 1 -run TestProbeV040Shapes . -timeout=180s
 ```
 
+## Native MCP startup readiness
+
+`TestCodex0172MCPStartupReadiness` uses an isolated Codex home and local
+stdio fixtures. It checks the warm-cache optional and required startup paths
+and the optional server's first tool call. It runs without authentication.
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -race -v -tags=integration -count=1 . -run '^TestCodex0172MCPStartupReadiness$'
+```
+
+`TestCodexMCPStartupReadinessEpochs` checks the compatibility guard and
+required-only behavior on 0.144.1 and 0.157.1, and explicit readiness on
+0.158.0 and 0.171.0. Supply the available native binaries individually with
+`CODEX_SDK_0144_CLI`, `CODEX_SDK_0157_CLI`, `CODEX_SDK_0158_CLI`, or
+`CODEX_SDK_0171_CLI`.
+
 ## Codex 0.171.0 contracts
 
 `make verify` checks the pinned stable v2 schema and deterministic protocol
@@ -176,4 +195,55 @@ Codex home.
 ```bash
 CODEX_SDK_0171_CLI=/absolute/path/to/codex \
   GOWORK=off go test -tags=integration -count=1 ./tests -run '^TestCodex0171(SandboxConfiguration|MCPConfiguration|ApprovedPlanHandoff)$' -v
+```
+
+## Codex 0.172.0 runtime checks
+
+### Config write overrides
+
+`TestCodex0172ConfigWriteOverride` uses a native Codex 0.172.0 executable and a
+disposable `HOME` and `CODEX_HOME` without authentication. It verifies that
+`WriteConfigValue` returns the session override metadata, both writes persist,
+`SetModel` returns a typed override error, and `ReadConfig` still reports the
+effective session model.
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -race -v -tags=integration -count=1 ./tests -run '^TestCodex0172ConfigWriteOverride$'
+```
+
+### Model capability inventory
+
+Unit and peer fixtures (`types/models_test.go` and `model_inventory_test.go`)
+cover the 0.171.0 and 0.172.0 metadata shapes, older omissions, deprecated
+fields, unknown enum values, nulls and explicit empty lists. Both public list
+methods preserve metadata across pages. Existing `commands_test.go` tests
+cover legacy terminal replies, pagination limits, order, and RPC and
+cancellation errors.
+
+| Behavior | Evidence |
+|---|---|
+| Model capability inventory projection | `TestCodex0172ModelInventoryWireProjection` compares a raw first page of `model/list` metadata against `Client.ListModels` and `Client.ListModelsPage` by model ID on native Codex 0.172.0 and records fields absent from the sample as unobserved. |
+
+Run the read-only comparison against Codex 0.172.0. Set
+`CODEX_SDK_0172_AUTH_FILE` for an authenticated catalog sample in the
+disposable Codex home.
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -tags=integration -count=1 . -run '^TestCodex0172ModelInventoryWireProjection$' -v
+```
+
+### Scoped skill inventory
+
+| Behavior | Evidence |
+|---|---|
+| Scoped skill inventory and reload | `TestCodex0172SkillInventoryAndReload` queries two isolated local projects with inert fixture skills over one SDK connection, edits one skill on disk, calls `ListSkillsWithOptions` with `ForceReload: true`, confirms updated contents and project association, and confirms `ListSkills` preserves `DefaultCwd`. Plugin-owned metadata (`pluginId`, legacy `shortDescription`, `iconSmallUrl`, `iconLargeUrl`), nullable/omitted legacy fields, duplicate names across groups, dependencies, and independent parse errors are verified separately through independent Codex 0.172.0 schema fixtures without requiring external plugin installation. |
+
+Run the isolated skill inventory check against a directly launched native
+Codex 0.172.0 binary:
+
+```bash
+CODEX_SDK_0172_CLI=/absolute/path/to/codex \
+  GOWORK=off go test -tags=integration -count=1 ./tests -run '^TestCodex0172SkillInventoryAndReload$' -v
 ```

@@ -14,12 +14,16 @@ package tests
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	codex "github.com/hishamkaram/codex-agent-sdk-go"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -309,60 +313,138 @@ func TestIntInteract_BatchVsSerialEquivalence(t *testing.T) {
 // Thread cwd defaulting + GitDiff availability
 // ====================================================================
 
-func TestIntInteract_ThreadCwd_GitDiffUsesIt(t *testing.T) {
-	// Start a thread with an explicit cwd and verify Thread.Cwd()
-	// returns it — the contract the local GitDiff helper relies on.
-	c := connectReadOnlyClient(t)
+func TestIntInteract_ThreadCwd_ProviderReadback(t *testing.T) {
+	requireRunTurns(t)
+	cli := requireCodex(t)
+	requireExpectedCodexVersion(t, cli)
+	requireSchemaTestAuth(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}
+	if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" {
+		env = append(env, "OPENAI_API_KEY="+apiKey)
+	} else {
+		authFile, err := schemaAuthFile()
+		if err != nil {
+			t.Fatal("cannot locate the existing Codex auth file")
+		}
+		stageCodexAuth(t, authFile, home)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	thread, err := c.StartThread(ctx, &types.ThreadOptions{
-		Cwd:            "/tmp",
+	launch := setupThreadCwdRepository(t, ctx, "sdk-cwd-launch-only")
+	project := setupThreadCwdRepository(t, ctx, "sdk-cwd-provider-only")
+	// Set the subprocess launch directory without adding a WithCwd default to
+	// the fork request, so the provider can inherit the source checkout.
+	t.Chdir(launch)
+
+	connect := func() *codex.Client {
+		t.Helper()
+		options := types.NewCodexOptions().WithCLIPath(cli).WithEnvReplacement(env...)
+		client, err := codex.NewClient(ctx, options)
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		t.Cleanup(func() {
+			cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			if err := client.Close(cleanup); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
+		if err := client.Connect(ctx); err != nil {
+			t.Fatalf("Connect: %v", err)
+		}
+		return client
+	}
+
+	seed := connect()
+	thread, err := seed.StartThread(ctx, &types.ThreadOptions{
+		Cwd:            project,
 		Sandbox:        types.SandboxReadOnly,
 		ApprovalPolicy: types.ApprovalNever,
 	})
 	if err != nil {
 		t.Fatalf("StartThread: %v", err)
 	}
-	t.Cleanup(func() {
-		archCtx, archCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer archCancel()
-		_ = c.ArchiveThread(archCtx, thread.ID())
-	})
-
-	if thread.Cwd() != "/tmp" {
-		t.Errorf("Thread.Cwd() = %q, want '/tmp'", thread.Cwd())
+	if thread.Cwd() != project {
+		t.Fatalf("started cwd = %q, want project checkout %q", thread.Cwd(), project)
 	}
+	const marker = "SDK_CWD_PERSISTED"
+	turn, err := thread.Run(ctx, "Reply with exactly "+marker+". Do not use tools or change files.", nil)
+	if err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if turn.Status != "completed" || strings.TrimSpace(turn.FinalResponse) != marker {
+		t.Fatal("the seed turn did not complete with the expected marker")
+	}
+	if err := seed.Close(ctx); err != nil {
+		t.Fatalf("close seed app-server: %v", err)
+	}
+
+	client := connect()
+	persisted, err := client.ReadThread(ctx, thread.ID(), &types.ThreadReadOptions{IncludeTurns: true})
+	if err != nil || len(persisted.Thread.Turns) == 0 {
+		t.Fatalf("read populated history from fresh app-server: %v", err)
+	}
+	resumed, err := client.ResumeThread(ctx, thread.ID(), nil)
+	if err != nil {
+		t.Fatalf("resume persisted thread without cwd: %v", err)
+	}
+	child, _, err := client.ForkThread(ctx, thread.ID(), nil)
+	if err != nil {
+		t.Fatalf("fork inherited cwd: %v", err)
+	}
+	for _, handle := range []*codex.Thread{resumed, child} {
+		if handle.Cwd() != project {
+			t.Fatalf("thread %s cwd = %q, want project checkout %q", handle.ID(), handle.Cwd(), project)
+		}
+		diff, err := handle.GitDiff(ctx, nil)
+		if err != nil {
+			t.Fatalf("GitDiff on %s: %v", handle.ID(), err)
+		}
+		if !strings.Contains(diff.Stdout, "sdk-cwd-provider-only") || strings.Contains(diff.Stdout, "sdk-cwd-launch-only") {
+			t.Fatalf("GitDiff on %s used the wrong checkout", handle.ID())
+		}
+	}
+
+	loaded, err := client.ResumeThread(ctx, thread.ID(), &types.ResumeOptions{Cwd: launch})
+	if err != nil {
+		t.Fatalf("resume loaded thread with cwd override: %v", err)
+	}
+	readback, err := client.ReadThread(ctx, loaded.ID(), nil)
+	if err != nil {
+		t.Fatalf("read loaded thread cwd: %v", err)
+	}
+	if loaded.Cwd() == "" || loaded.Cwd() != readback.Thread.Cwd {
+		t.Fatalf("loaded resume cwd = %q, provider thread/read cwd = %q", loaded.Cwd(), readback.Thread.Cwd)
+	}
+	if resumed.Cwd() != project {
+		t.Fatalf("previous handle snapshot changed to %q", resumed.Cwd())
+	}
+	t.Logf("verified persisted resume and fork checkout, loaded resume honored override: %t", loaded.Cwd() == launch)
 }
 
-func TestIntInteract_ThreadCwd_ResumeCarriesCwd(t *testing.T) {
-	c := connectReadOnlyClient(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	thread1, err := c.StartThread(ctx, &types.ThreadOptions{
-		Cwd:            "/tmp",
-		Sandbox:        types.SandboxReadOnly,
-		ApprovalPolicy: types.ApprovalNever,
-	})
+func setupThreadCwdRepository(t *testing.T, ctx context.Context, marker string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
-		t.Fatalf("StartThread: %v", err)
+		t.Fatal(err)
 	}
-	originalID := thread1.ID()
-	t.Cleanup(func() {
-		archCtx, archCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer archCancel()
-		_ = c.ArchiveThread(archCtx, originalID)
-	})
-
-	// Resume with a DIFFERENT cwd — Thread.Cwd() should pick that up.
-	resumed, err := c.ResumeThread(ctx, originalID, &types.ResumeOptions{Cwd: "/usr/local"})
-	if err != nil {
-		// Thread.Resume may fail on a brand-new thread with no
-		// rollout — acceptable.
-		t.Skipf("ResumeThread: %v (expected on empty thread)", err)
+	path := filepath.Join(dir, "marker.txt")
+	if err := os.WriteFile(path, []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if resumed.Cwd() != "/usr/local" {
-		t.Errorf("resumed Thread.Cwd() = %q, want '/usr/local'", resumed.Cwd())
+	for _, args := range [][]string{{"init", "--quiet"}, {"add", "--", "marker.txt"}} {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
 	}
+	if err := os.WriteFile(path, []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

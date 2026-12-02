@@ -35,6 +35,10 @@ func TestClientCommands_NotConnected(t *testing.T) {
 		}},
 		{"ListApps", func(c *Client) error { _, err := c.ListApps(context.Background()); return err }},
 		{"ListSkills", func(c *Client) error { _, err := c.ListSkills(context.Background()); return err }},
+		{"ListSkillsWithOptions", func(c *Client) error {
+			_, err := c.ListSkillsWithOptions(context.Background(), nil)
+			return err
+		}},
 		{"ReadAccount", func(c *Client) error { _, err := c.ReadAccount(context.Background()); return err }},
 		{"ReadRateLimits", func(c *Client) error { _, err := c.ReadRateLimits(context.Background()); return err }},
 		{"GetAuthStatus", func(c *Client) error { _, err := c.GetAuthStatus(context.Background()); return err }},
@@ -183,6 +187,135 @@ func TestClientSetReasoningEffort_WritesModelReasoningEffortKey(t *testing.T) {
 	}
 	if params["value"] != "xhigh" {
 		t.Fatalf("value = %q, want xhigh", params["value"])
+	}
+}
+
+func TestConfigSettersReportWriteOutcome(t *testing.T) {
+	t.Parallel()
+
+	const sensitive = "private-fixture-marker"
+	setters := []struct {
+		key   string
+		value string
+		call  func(*Client, context.Context) error
+	}{
+		{"model", "fixture-model", func(c *Client, ctx context.Context) error { return c.SetModel(ctx, "fixture-model") }},
+		{"model_reasoning_effort", "high", func(c *Client, ctx context.Context) error { return c.SetReasoningEffort(ctx, "high") }},
+		{"approval_policy", "on-request", func(c *Client, ctx context.Context) error {
+			return c.SetApprovalPolicy(ctx, types.ApprovalOnRequest)
+		}},
+	}
+	outcomes := []struct {
+		name      string
+		result    json.RawMessage
+		rpcError  *jsonrpc.RPCError
+		wantError string
+	}{
+		{name: "ok", result: json.RawMessage(`{"status":"ok"}`)},
+		{
+			name: "overridden",
+			result: json.RawMessage(`{"status":"okOverridden","filePath":"/` + sensitive + `","overriddenMetadata":{` +
+				`"message":"` + sensitive + `","overridingLayer":{"future":"` + sensitive + `"},"effectiveValue":"` + sensitive + `"}}`),
+			wantError: "may have been saved",
+		},
+		{name: "missing", result: json.RawMessage(`{}`), wantError: "config write status"},
+		{name: "unknown", result: json.RawMessage(`{"status":"` + sensitive + `"}`), wantError: "config write status"},
+		{name: "malformed", result: json.RawMessage(`{"status":42}`), wantError: "decode response"},
+		{name: "RPC", rpcError: &jsonrpc.RPCError{Code: -32016, Message: "fixture rejection"}, wantError: "fixture rejection"},
+	}
+	for _, setter := range setters {
+		for _, outcome := range outcomes {
+			t.Run(setter.key+"/"+outcome.name, func(t *testing.T) {
+				t.Parallel()
+
+				client, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+					return jsonrpc.Response{ID: req.ID, Result: outcome.result, Error: outcome.rpcError}
+				})
+				err := setter.call(client, t.Context())
+				wire := observedThreadRequests(t, server)
+				assertThreadRequestMethods(t, wire, "config/value/write")
+				assertThreadConfigJSON(t, wire[0].Params, fmt.Sprintf(`{"keyPath":%q,"value":%q,"mergeStrategy":"replace"}`, setter.key, setter.value))
+
+				if outcome.wantError == "" {
+					if err != nil {
+						t.Fatalf("setter returned %v on a confirmed write", err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), outcome.wantError) {
+					t.Fatalf("setter error = %v, want %q", err, outcome.wantError)
+				}
+				if strings.Contains(err.Error(), sensitive) {
+					t.Fatal("setter error includes private provider data")
+				}
+				if outcome.name == "overridden" {
+					var overridden *types.ConfigWriteOverriddenError
+					if !errors.As(err, &overridden) || overridden.KeyPath != setter.key {
+						t.Fatalf("setter error = %v, want typed override for %q", err, setter.key)
+					}
+				}
+				if outcome.rpcError != nil {
+					var rpcErr *types.RPCError
+					if !errors.As(err, &rpcErr) || rpcErr.Code != outcome.rpcError.Code {
+						t.Fatalf("setter error = %v, want original RPC error code %d", err, outcome.rpcError.Code)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestGenericConfigWritesPreserveOverrideMetadata(t *testing.T) {
+	t.Parallel()
+
+	const layer = `{"name":{"type":"future","metadata":[1,2]},"version":"test"}`
+	const value = `{"large":9007199254740993,"other":[true,null]}`
+	cases := []struct {
+		name      string
+		metadata  string
+		wantLayer string
+		wantValue string
+	}{
+		{"present", `, "overriddenMetadata":{"message":"fixture","overridingLayer":` + layer + `,"effectiveValue":` + value + `}`, layer, value},
+		{"effective null", `, "overriddenMetadata":{"message":"fixture","overridingLayer":` + layer + `,"effectiveValue":null}`, layer, "null"},
+		{"absent", "", "", ""},
+		{"null", `, "overriddenMetadata":null`, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			response := `{"status":"okOverridden","version":"sha256:fixture","filePath":"/tmp/config.toml"` + tc.metadata + `}`
+			client, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+				return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(response)}
+			})
+			one, err := client.WriteConfigValue(t.Context(), "model", "fixture", types.MergeReplace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			batch, err := client.WriteConfigBatch(t.Context(), []types.ConfigEntry{{KeyPath: "model", Value: "fixture"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, result := range []*types.ConfigWriteResponse{one, batch} {
+				if result.Status != "okOverridden" || result.Version != "sha256:fixture" || result.FilePath != "/tmp/config.toml" {
+					t.Errorf("generic write returned %+v, want unchanged status, version, and path", result)
+				}
+				metadata := result.OverriddenMetadata
+				if tc.wantLayer == "" {
+					if metadata != nil {
+						t.Errorf("metadata = %+v, want absent", metadata)
+					}
+				} else if metadata == nil || metadata.Message != "fixture" || string(metadata.OverridingLayer) != tc.wantLayer || string(metadata.EffectiveValue) != tc.wantValue {
+					t.Errorf("metadata = %+v, want original message, layer and effective value", metadata)
+				}
+			}
+			wire := observedThreadRequests(t, server)
+			assertThreadRequestMethods(t, wire, "config/value/write", "config/batchWrite")
+			const entry = `{"keyPath":"model","value":"fixture","mergeStrategy":"replace"}`
+			assertThreadConfigJSON(t, wire[0].Params, entry)
+			assertThreadConfigJSON(t, wire[1].Params, `{"edits":[`+entry+`]}`)
+		})
 	}
 }
 
@@ -672,6 +805,101 @@ func TestListMCPServerStatusPageRejectsInvalidOptions(t *testing.T) {
 		}
 	}
 	assertThreadRequestMethods(t, observedThreadRequests(t, server))
+}
+
+func TestListMCPServerStatusProjectsRuntimeStatusAndToolsError(t *testing.T) {
+	t.Parallel()
+
+	// Independently specified 0.172.0 ListMcpServerStatusResponse payload covering
+	// cached tools on a non-connected server, failed discovery, omitted legacy fields,
+	// explicit nulls, and a forward-compatible future runtimeStatus value.
+	payload := `{
+		"data": [
+			{
+				"name": "dormant-stdio",
+				"authStatus": "unsupported",
+				"runtimeStatus": "notStarted",
+				"tools": {"ping_tool": {"name": "ping_tool", "inputSchema": {"type": "object"}}},
+				"toolsError": null,
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "broken-stdio",
+				"authStatus": "unsupported",
+				"runtimeStatus": "failed",
+				"tools": {},
+				"toolsError": "handshake failed",
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "legacy-peer",
+				"authStatus": "unknown",
+				"tools": {},
+				"resources": [],
+				"resourceTemplates": []
+			},
+			{
+				"name": "future-peer",
+				"authStatus": "bearerToken",
+				"runtimeStatus": "warmingUp",
+				"tools": {},
+				"toolsError": null,
+				"resources": [],
+				"resourceTemplates": []
+			}
+		],
+		"nextCursor": null
+	}`
+	c, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+		return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(payload)}
+	})
+
+	assertRows := func(label string, res *types.MCPServerStatusListResult) {
+		t.Helper()
+		if len(res.Data) != 4 {
+			t.Fatalf("%s: len(Data) = %d, want 4", label, len(res.Data))
+		}
+		dormant := res.Data[0]
+		if dormant.RuntimeStatus == nil || *dormant.RuntimeStatus != types.MCPServerRuntimeStatusNotStarted {
+			t.Fatalf("%s: dormant RuntimeStatus = %v, want %q", label, dormant.RuntimeStatus, types.MCPServerRuntimeStatusNotStarted)
+		}
+		if dormant.Tools["ping_tool"] == nil || dormant.ToolsError != nil {
+			t.Fatalf("%s: dormant expected cached tool with nil ToolsError, got %+v", label, dormant)
+		}
+		broken := res.Data[1]
+		if broken.RuntimeStatus == nil || *broken.RuntimeStatus != types.MCPServerRuntimeStatusFailed {
+			t.Fatalf("%s: broken RuntimeStatus = %v, want %q", label, broken.RuntimeStatus, types.MCPServerRuntimeStatusFailed)
+		}
+		if broken.ToolsError == nil || *broken.ToolsError != "handshake failed" {
+			t.Fatalf("%s: broken ToolsError = %v, want %q", label, broken.ToolsError, "handshake failed")
+		}
+		legacy := res.Data[2]
+		if legacy.RuntimeStatus != nil || legacy.ToolsError != nil {
+			t.Fatalf("%s: legacy expected nil RuntimeStatus and ToolsError, got %+v", label, legacy)
+		}
+		future := res.Data[3]
+		if future.RuntimeStatus == nil || *future.RuntimeStatus != types.MCPServerRuntimeStatus("warmingUp") || future.ToolsError != nil {
+			t.Fatalf("%s: future row = %+v, want runtimeStatus warmingUp and nil ToolsError", label, future)
+		}
+	}
+
+	first, err := c.ListMCPServerStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRows("ListMCPServerStatus", first)
+
+	paged, err := c.ListMCPServerStatusPage(t.Context(), &types.MCPServerStatusListOptions{
+		ThreadID:   "thread-1",
+		ServerName: "dormant-stdio",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRows("ListMCPServerStatusPage", paged)
+	assertThreadRequestMethods(t, observedThreadRequests(t, server), "mcpServerStatus/list", "mcpServerStatus/list")
 }
 
 func TestSetSandboxWritesCanonicalConfigKey(t *testing.T) {

@@ -229,7 +229,7 @@ func TestCodex0171MCPConfiguration(t *testing.T) {
 	}
 }
 
-func stageCodex0171Auth(t *testing.T, from, home string) {
+func stageCodexAuth(t *testing.T, from, home string) {
 	t.Helper()
 	source, err := os.Open(from)
 	if err != nil {
@@ -255,7 +255,7 @@ func TestCodex0171ApprovedPlanHandoff(t *testing.T) {
 	defer cancel()
 	home, workspace := t.TempDir(), t.TempDir()
 	opts := codex0171Options(t, ctx, home, workspace).WithExperimentalAPI(true)
-	stageCodex0171Auth(t, authFile, home)
+	stageCodexAuth(t, authFile, home)
 
 	client := connect0171(t, ctx, opts)
 	original, err := client.StartThread(ctx, nil)

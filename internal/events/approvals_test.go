@@ -1,7 +1,9 @@
 package events
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
@@ -26,6 +28,128 @@ func TestParseApprovalRequest_CommandExecution(t *testing.T) {
 	}
 	if r.ApprovalMethod() != "item/commandExecution/requestApproval" {
 		t.Fatal("wrong method")
+	}
+}
+
+func TestParseApprovalRequest_CommandExecutionKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, params, want string
+	}{
+		{name: "legacy", params: `{"command":"pwd","cwd":"/work"}`, want: "command"},
+		{name: "ordinary", params: `{"kind":"command"}`, want: "command"},
+		{name: "stdin", params: `{"kind":"writeStdin","command":null,"cwd":null}`, want: "writeStdin"},
+		{name: "human checkpoint", params: `{"kind":"humanCommand"}`, want: "humanCommand"},
+		{name: "future", params: `{"kind":"provider/new"}`, want: "provider/new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			request, err := ParseApprovalRequest("item/commandExecution/requestApproval", json.RawMessage(tc.params))
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire struct {
+				Kind string `json:"kind"`
+			}
+			if err := json.Unmarshal(encoded, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if wire.Kind != tc.want {
+				t.Fatalf("kind = %q, want %q", wire.Kind, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseApprovalRequest_CommandExecutionContext(t *testing.T) {
+	t.Parallel()
+	const payload = `{"kind":"writeStdin","approvalId":"approval","environmentId":"environment","command":null,"cwd":null,"networkApprovalContext":{"host":"fixture.invalid","protocol":"provider/future"},"commandActions":{"future":"shape"},"proposedExecpolicyAmendment":["fixture"],"proposedNetworkPolicyAmendments":42,"future":true}`
+	input := json.RawMessage(payload)
+	req, err := ParseApprovalRequest("item/commandExecution/requestApproval", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, ok := req.(*types.CommandExecutionApprovalRequest)
+	if !ok {
+		t.Fatalf("request type = %T", req)
+	}
+	if command.Kind != types.CommandApprovalWriteStdin || command.Command != "" || command.Cwd != "" {
+		t.Fatalf("command projection = %#v", command)
+	}
+	if command.ApprovalID == nil || *command.ApprovalID != "approval" || command.EnvironmentID == nil || *command.EnvironmentID != "environment" {
+		t.Fatalf("approval and environment IDs = %#v", command)
+	}
+	if command.NetworkApprovalContext == nil || command.NetworkApprovalContext.Host != "fixture.invalid" ||
+		command.NetworkApprovalContext.Protocol != "provider/future" {
+		t.Fatalf("network projection = %#v", command.NetworkApprovalContext)
+	}
+	for i := range input {
+		input[i] = ' '
+	}
+	if command.CommandActions == nil || string(*command.CommandActions) != `{"future":"shape"}` ||
+		command.ProposedExecPolicyAmendment == nil || string(*command.ProposedExecPolicyAmendment) != `["fixture"]` ||
+		command.ProposedNetworkPolicyAmendments == nil || string(*command.ProposedNetworkPolicyAmendments) != "42" {
+		t.Fatalf("advisory JSON = %#v", command)
+	}
+	(*command.CommandActions)[0] = '!'
+	if command.RawParams == nil || string(*command.RawParams) != payload {
+		t.Fatal("request snapshot did not retain the original payload")
+	}
+}
+
+func TestParseApprovalRequest_CommandExecutionRawExcludedFromJSON(t *testing.T) {
+	t.Parallel()
+	req, err := ParseApprovalRequest("item/commandExecution/requestApproval",
+		json.RawMessage(`{"approvalId":null,"environmentId":null,"networkApprovalContext":null,"commandActions":null,"providerPrivate":"fixture-marker"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, ok := req.(*types.CommandExecutionApprovalRequest)
+	if !ok {
+		t.Fatalf("request type = %T", req)
+	}
+	if command.ApprovalID != nil || command.EnvironmentID != nil ||
+		command.NetworkApprovalContext != nil || command.CommandActions != nil {
+		t.Fatalf("nullable context = %#v", command)
+	}
+	encoded, err := json.Marshal(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(encoded, []byte("fixture-marker")) {
+		t.Fatalf("private request snapshot was marshaled: %s", encoded)
+	}
+}
+
+func TestParseApprovalRequest_CommandExecutionMalformedContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, params string
+	}{
+		{name: "null request", params: "null"},
+		{name: "null kind", params: `{"kind":null}`},
+		{name: "numeric kind", params: `{"kind":0}`},
+		{name: "invalid callback identity", params: `{"approvalId":[],"command":"fixture-private"}`},
+		{name: "invalid network context", params: `{"networkApprovalContext":{"host":false,"protocol":"https"}}`},
+		{name: "missing network host", params: `{"networkApprovalContext":{"protocol":"https"}}`},
+		{name: "null network host", params: `{"networkApprovalContext":{"host":null,"protocol":"https"}}`},
+		{name: "missing network protocol", params: `{"networkApprovalContext":{"host":"fixture.invalid"}}`},
+		{name: "null network protocol", params: `{"networkApprovalContext":{"host":"fixture.invalid","protocol":null}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			request, err := ParseApprovalRequest("item/commandExecution/requestApproval", json.RawMessage(tc.params))
+			if request != nil || !types.IsMessageParseError(err) {
+				t.Fatalf("malformed request = %v, %v", request, err)
+			}
+			if strings.Contains(err.Error(), "fixture-private") {
+				t.Fatal("parse error contains private request data")
+			}
+		})
 	}
 }
 

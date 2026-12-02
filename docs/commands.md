@@ -51,18 +51,49 @@ for _, m := range models {
     if m.IsDefault { fmt.Println("default:", m.ID) }
 }
 if len(models) > 0 {
-    _ = client.SetModel(ctx, models[0].ID)
+    if err := client.SetModel(ctx, models[0].ID); err != nil {
+        return err
+    }
 }
 ```
+
+Both list methods expose provider catalog metadata through `types.ModelInfo`.
+
+- `MultiAgentVersion` reports `"disabled"`, `"v1"`, `"v2"`, or a future
+  wire string. `nil` stays distinct from explicit `"disabled"`.
+- `ServiceTiers` preserves provider order and each tier's ID, name, and
+  description. An explicit `[]` decodes as a non-nil empty slice.
+- `DefaultServiceTier` and `ModelSpecialty` are optional catalog strings.
+- `AvailableAccessPrograms` lists provider-advertised `Cyber` values and
+  optional `DaybreakAvailability` from the Codex 0.172.0 schema. `nil` stays
+  distinct from explicit `"default"`. The SDK retains future enum strings.
+
+`AdditionalSpeedTiers` (deprecated in favor of `ServiceTiers`) and
+`SupportsPersonality` (deprecated and always `false` in the Codex 0.171.0
+and 0.172.0 schemas) preserve reported values for compatibility. The app-server
+enforces authorization and runtime turn-selection rules and capability checks.
 
 ### `/permissions` → `Client.SetApprovalPolicy`
 
 ```go
-_ = client.SetApprovalPolicy(ctx, types.ApprovalOnRequest)
+if err := client.SetApprovalPolicy(ctx, types.ApprovalOnRequest); err != nil {
+    return err
+}
 ```
 
 `types.ApprovalGranular` uses the same typed API, but the SDK encodes it
 to Codex's structured wire object when writing `approval_policy`.
+
+`SetModel`, `SetReasoningEffort`, and `SetApprovalPolicy` write configured
+defaults. When Codex reports an override, use `errors.As` to inspect
+`*types.ConfigWriteOverriddenError` and its `KeyPath`. The config file
+may already contain the requested value. Use `ReadConfig` to inspect
+effective configuration. Use thread options to select policy when starting
+a thread, since a running thread can retain its current policy.
+
+`WriteConfigValue` and `WriteConfigBatch` return the provider's write status
+and optional `OverriddenMetadata`, including the overriding layer and
+effective value. Treat these diagnostics as potentially sensitive.
 
 ### Persist the sandbox default with `Client.SetSandbox`
 
@@ -142,27 +173,56 @@ ReviewTarget variants:
 | `/status` — account | `Client.ReadAccount()` | Returns auth type, email (chatgpt), plan tier |
 | `/status` — usage | `Client.ReadRateLimits()` | Dual shape: legacy + `rateLimitsByLimitId` map |
 | `/status` — auth | `Client.GetAuthStatus()` | **SECURITY:** AuthToken is a live JWT — don't log |
-| `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration. |
+| `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration; `RuntimeStatus` and `ToolsError` reflect peer-reported thread-runtime state. |
 | Model picker | `Client.ListModels(ctx)` | Complete inventory in server order, up to 100 pages. |
 | `/ps` | `Client.ListBackgroundTerminals(ctx, threadID)` | Complete bounded pagination; requires the schema-proven experimental inventory capability |
-| `/apps` | `Client.ListApps()` | **Caveat:** often 403s on ChatGPT auth (upstream Cloudflare) |
-| `/plugins` | `Client.ListSkills()` | Grouped by cwd; iterate `[]SkillsCwdGroup` |
+| `/apps` | `Client.ListApps(ctx)` | Complete experimental app inventory in server order, up to 100 pages. |
+| `/plugins` | `Client.ListSkills(ctx)` / `Client.ListSkillsWithOptions(ctx, opts)` | Grouped by cwd; iterate `[]SkillsCwdGroup` |
 | `/debug-config` | `Client.ReadConfig()` | Wrapped under `config.*`; use `Config.Raw` map for fields the SDK doesn't curate. Object-form `approval_policy` is normalized to curated `"granular"` while the raw JSON stays in `Config.Raw["approval_policy"]` |
 
 Use `ListModelsPage(ctx, opts)` and `ListMCPServerStatusPage(ctx, opts)`
 to direct pagination. Copy the returned `NextCursor` into the next request
 and keep its filters and page limit. A nil cursor ends the list. For a
 specific MCP environment, supply both the thread and server name. Two server
-rows can share a name while reporting distinct environment IDs.
+rows can share a name while reporting distinct environment IDs. Each
+`MCPServerStatus` entry preserves the optional, peer-reported
+`RuntimeStatus` and `ToolsError`. A tool catalog can contain cached tools
+while the connection is unavailable. An inventory request can also start
+a dormant server if the provider needs a live connection to answer.
 `ListModels` returns an error with nil inventory if a page fails, a cursor
 repeats, or the 100-page bound is exceeded.
+
+For app inventory, opt into experimental methods with
+`WithExperimentalAPI(true)` before connecting. Use `ListAppsPage(ctx, opts)`
+to set a thread ID for feature scoping, set a page limit, or request a cache
+refresh with `ForceRefetch`. Pass the same options and exact `NextCursor`
+to continue. `ListApps` follows every page with default filters and returns nil
+inventory if any page fails. A repeated cursor or more than 100 pages returns
+an error matching `ErrAppPagination`. Provider errors such as upstream 403
+remain inspectable as `*types.RPCError`.
+
+`Enabled` reports configuration enablement and `IsAccessible` reports
+provider accessibility separately. A nil accessibility field means it was
+unreported. Canonical `isEnabled` takes precedence over legacy `enabled`;
+if neither is reported, `Enabled` retains its legacy false value. Catalog
+version is available at `AppMetadata.Version`. The legacy `Source` and
+`Version` fields keep their existing meanings.
+
+Use `ListSkillsWithOptions(ctx, opts)` to query one or more working
+directories in caller order or to bypass Codex's skills cache with
+`ForceReload`. Nil or zero options omit `cwds` so Codex uses the provider's
+default working directory, while `ListSkills(ctx)` preserves
+`CodexOptions.DefaultCwd`. `Skill` preserves optional provider-reported
+`PluginID` and legacy `ShortDescription`, and `SkillInterface` preserves
+optional `IconSmallURL` and `IconLargeURL` alongside local icon paths,
+dependencies, and per-group parse errors.
 
 ## Thread lifecycle
 
 | Slash command | Typed method | Notes |
 |---|---|---|
 | `/new` | `Client.StartThread()` | Already available pre-v0.4.0 |
-| `/resume` | `Client.ResumeThread()` | Already available; Thread.Cwd() now returns the start-time cwd |
+| `/resume` | `Client.ResumeThread()` | Thread.Cwd() returns the app-server's effective cwd at resume |
 | `/fork` | `Client.ForkThread()` | Already available |
 | `/stop` (one background terminal) | `Client.TerminateBackgroundTerminal(ctx, threadID, processID)` | Requests termination of one schema-proven live process; verify a fresh inventory |
 | `/stop` (all background terminals) | `Client.CleanBackgroundTerminals(ctx, threadID)` or `Thread.CleanBackgroundTerminals()` | Requests cleanup in one provider thread; verify the inventory drains |
@@ -190,6 +250,8 @@ Two distinct operations:
 |---|---|---|
 | `Thread.GitDiff(ctx, opts)` | `os/exec git -C <cwd>` | Working tree (staged/unstaged/HEAD, configurable) |
 | `Client.GitDiffToRemote(ctx, cwd)` | `gitDiffToRemote` wire method | Remote tracking branch |
+
+`Thread.GitDiff` requires a usable absolute path in the SDK host's filesystem. It takes the path from [the thread's cwd snapshot](thread-options.md#working-directory) and validates host path syntax before invoking Git. Use it when the app-server and SDK refer to the same checkout.
 
 ```go
 // Local working-tree diff (matches TUI /diff default):

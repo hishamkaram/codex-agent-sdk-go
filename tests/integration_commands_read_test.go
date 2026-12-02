@@ -4,6 +4,9 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -289,21 +292,63 @@ func TestIntCmd_ListMCPServerStatus_OAuthPending(t *testing.T) {
 }
 
 func TestIntCmd_ListApps_HappyOrAuthError(t *testing.T) {
-	// In codex 0.121.0 with ChatGPT auth, this often returns HTTP 403
-	// Forbidden upstream. We tolerate either outcome to keep the test
-	// deterministic across ChatGPT plan tiers.
-	c := connectReadOnlyClient(t)
-	apps, err := c.ListApps(context.Background())
+	requireAuth(t)
+	// Allow the provider's 90-second inventory timeout to return an RPC error.
+	ctx, cancel := context.WithTimeout(t.Context(), 110*time.Second)
+	defer cancel()
+	client, err := codex.NewClient(ctx, integrationOptions(t).WithExperimentalAPI(true))
 	if err != nil {
-		// RPCError wrapping is acceptable; verify it's a real RPC error,
-		// not a connection / decode bug.
-		if !types.IsRPCError(err) {
-			t.Errorf("expected RPCError on app/list failure, got %T: %v", err, err)
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close(context.Background()) })
+	if err := client.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	apps, err := client.ListApps(ctx)
+	if err != nil {
+		// Different accounts can receive a typed provider error. Keep account
+		// data and raw upstream diagnostics out of the test output.
+		var rpcErr *types.RPCError
+		if !errors.As(err, &rpcErr) {
+			t.Fatalf("app/list failed outside the provider RPC boundary: %T, deadline=%t", err, errors.Is(err, context.DeadlineExceeded))
 		}
-		t.Logf("ListApps returned RPC error (expected on some plans): %v", err)
+		t.Logf("app/list provider error: code=%d upstream403=%t providerLoadTimeout=%t", rpcErr.Code,
+			strings.Contains(rpcErr.Message, "403"), strings.Contains(rpcErr.Message, "timed out waiting for app lists"))
 		return
 	}
-	t.Logf("apps: %d total", len(apps))
+	for i, app := range apps {
+		var wire struct {
+			ID                  string  `json:"id"`
+			Name                string  `json:"name"`
+			IsEnabled           *bool   `json:"isEnabled"`
+			LegacyEnabled       *bool   `json:"enabled"`
+			IsAccessible        *bool   `json:"isAccessible"`
+			DistributionChannel *string `json:"distributionChannel"`
+			Metadata            *struct {
+				Version *string `json:"version"`
+			} `json:"appMetadata"`
+		}
+		if err := json.Unmarshal(app.Raw, &wire); err != nil {
+			t.Fatalf("app row %d has no usable raw object: %T", i, err)
+		}
+		enabled := wire.IsEnabled
+		if enabled == nil {
+			enabled = wire.LegacyEnabled
+		}
+		if app.ID != wire.ID || app.Name != wire.Name || app.Enabled != (enabled != nil && *enabled) ||
+			!reflect.DeepEqual(app.IsAccessible, wire.IsAccessible) ||
+			!reflect.DeepEqual(app.DistributionChannel, wire.DistributionChannel) {
+			t.Errorf("app row %d does not match provider fields", i)
+		}
+		switch {
+		case (app.AppMetadata == nil) != (wire.Metadata == nil):
+			t.Errorf("app row %d does not match provider metadata presence", i)
+		case wire.Metadata != nil && !reflect.DeepEqual(app.AppMetadata.Version, wire.Metadata.Version):
+			t.Errorf("app row %d does not match provider metadata version", i)
+		}
+	}
+	t.Logf("compared %d native app rows", len(apps))
 }
 
 func TestIntCmd_ListApps_ClosedClient(t *testing.T) {

@@ -38,7 +38,8 @@ Type-switch on `req`:
 ```go
 switch r := req.(type) {
 case *types.CommandExecutionApprovalRequest:
-    // r.Command, r.Cwd, r.Reason
+    // r.Kind, r.Command, r.Cwd, r.Reason
+    // r.ApprovalID, r.EnvironmentID, r.NetworkApprovalContext
 case *types.FileChangeApprovalRequest:
     // r.Changes: every path, operation, diff, and optional rename destination
     // r.GrantRoot: optional proposed session-wide write root
@@ -55,6 +56,23 @@ case *types.UnknownApprovalRequest:
     // r.Method, r.Params  (server introduced a method the SDK doesn't yet type)
 }
 ```
+
+For command approvals, check `Kind`, `EnvironmentID`, and
+`NetworkApprovalContext` before considering the command text. A request can
+describe a shell command, input to a running terminal (`writeStdin`), or a
+managed human decision (`humanCommand`). The SDK treats an omitted kind from
+an older provider as `command` and preserves unknown kind and protocol
+strings. Deny unfamiliar kinds and requests outside the context your
+callback can assess. A network approval provides the destination host and
+protocol for a separate decision.
+
+`ApprovalID` identifies a particular approval when several requests share
+an item. The SDK routes the response using the JSON-RPC envelope ID.
+`CommandActions` and both proposed policy amendments are advisory JSON. Their pointers are nil when absent or null.
+`Command` and `Cwd` retain their string types and are empty if omitted or
+null. Use `RawParams` to distinguish the wire forms when needed and keep
+this snapshot out of logs. `RawParams` is omitted when marshaling the
+request to JSON.
 
 For file approvals, inspect every entry in `Changes`. The SDK resolves the
 active file-change item by thread, turn, and item ID, including the latest
@@ -208,12 +226,11 @@ ApprovalUntrusted` = the typical "assisted coding" setup.
 
 ## Worked example
 
-See `examples/with_approvals/main.go`. The callback there auto-approves
-an allowlist of read-only commands (`ls`, `cat`, `grep`, etc.) and
-denies everything else with a reason. File-change requests are all
-denied. Unknown approval methods route to
-`*types.UnknownApprovalRequest` — the example's final `default` clause
-denies them too.
+The [approval example](../examples/with_approvals/main.go) returns distinct
+denials for network review, terminal input, human checkpoints, unsupported
+environments, and unfamiliar kinds. Its ordinary command and file cases also
+require explicit review. Unknown approval methods reach the default denial
+as `*types.UnknownApprovalRequest`.
 
 ## Cancellation semantics
 

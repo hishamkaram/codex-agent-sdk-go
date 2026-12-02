@@ -114,10 +114,91 @@ func TestValidateApprovalPolicyConcurrentPublication(t *testing.T) {
 			defer wg.Done()
 			for range 1000 {
 				_ = c.ValidateApprovalPolicy(legacyApprovalOnFailure)
+				_ = c.ValidateMCPStartupReadiness(types.MCPStartupReadinessConnection)
 			}
 		}()
 	}
 	wg.Wait()
+}
+
+func TestValidateMCPStartupReadinessCompatibility(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		readiness types.MCPStartupReadiness
+		version   transport.SemVer
+		known     bool
+		wantErr   bool
+	}{
+		{
+			name:      "legacy_peer_allows_unset_readiness",
+			readiness: "",
+			version:   transport.SemVer{Major: 0, Minor: 144, Patch: 1},
+			known:     true,
+		},
+		{
+			name:      "legacy_0144_rejects_connection_readiness",
+			readiness: types.MCPStartupReadinessConnection,
+			version:   transport.SemVer{Major: 0, Minor: 144, Patch: 1},
+			known:     true,
+			wantErr:   true,
+		},
+		{
+			name:      "legacy_0144_rejects_catalog_readiness",
+			readiness: types.MCPStartupReadinessCatalog,
+			version:   transport.SemVer{Major: 0, Minor: 144, Patch: 1},
+			known:     true,
+			wantErr:   true,
+		},
+		{
+			name:      "pre_floor_0157_rejects_connection_readiness",
+			readiness: types.MCPStartupReadinessConnection,
+			version:   transport.SemVer{Major: 0, Minor: 157, Patch: 1},
+			known:     true,
+			wantErr:   true,
+		},
+		{
+			name:      "floor_0158_allows_connection_readiness",
+			readiness: types.MCPStartupReadinessConnection,
+			version:   transport.SemVer{Major: 0, Minor: 158, Patch: 0},
+			known:     true,
+		},
+		{
+			name:      "floor_0158_allows_catalog_readiness",
+			readiness: types.MCPStartupReadinessCatalog,
+			version:   transport.SemVer{Major: 0, Minor: 158, Patch: 0},
+			known:     true,
+		},
+		{
+			name:      "modern_0172_allows_connection_readiness",
+			readiness: types.MCPStartupReadinessConnection,
+			version:   transport.SemVer{Major: 0, Minor: 172, Patch: 0},
+			known:     true,
+		},
+		{
+			name:      "unprobed_peer_allows_explicit_readiness",
+			readiness: types.MCPStartupReadinessConnection,
+			known:     false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateMCPStartupReadinessCompatibility(tc.readiness, tc.version, tc.known)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected unsupported MCP startup readiness error")
+				}
+				if !types.IsUnsupportedMCPStartupReadinessError(err) {
+					t.Fatalf("error = %T, want *types.UnsupportedMCPStartupReadinessError", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
 }
 
 func assertStringsEqual(t *testing.T, label string, got, want []string) {

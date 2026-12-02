@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 
@@ -20,11 +19,7 @@ type Thread struct {
 	// model is the effective model returned by thread/start, thread/resume, or
 	// thread/fork. It reflects the CLI-resolved default when callers omit one.
 	model string
-	// cwd is the working directory the thread was started with.
-	// Populated by StartThread / ResumeThread / ForkThread from
-	// ThreadOptions.Cwd (falls back to Client.opts.DefaultCwd).
-	// Used by local-only helpers like Thread.GitDiff; empty string
-	// means "no cwd known" — helpers that need one will error.
+	// cwd is the working directory snapshot published with this handle.
 	cwd string
 
 	record *threadexec.Record
@@ -37,8 +32,10 @@ func (t *Thread) ID() string { return t.id }
 // thread. Empty means the connected CLI did not report one.
 func (t *Thread) Model() string { return t.model }
 
-// Cwd returns the working directory known to the SDK for this thread.
-// Empty means no working directory was supplied or verified.
+// Cwd returns the working directory snapshot from start, resume, or fork.
+// The value preserves the provider's spelling. An older peer may omit cwd,
+// in which case the SDK falls back to a cwd it sent in the request. Empty
+// means cwd is unavailable.
 func (t *Thread) Cwd() string { return t.cwd }
 
 // validateThreadWebSearchMode checks managed constraints before Codex can
@@ -76,7 +73,7 @@ func (c *Client) prepareThreadResume(ctx context.Context, threadID string, opts 
 		}
 		params["model"] = model
 	}
-	return threadResumeRequest{params: params, cwd: cmp.Or(opts.Cwd, c.opts.DefaultCwd), reasoningEffort: overrides.ReasoningEffort}, nil
+	return threadResumeRequest{params: params, cwd: opts.Cwd, reasoningEffort: overrides.ReasoningEffort}, nil
 }
 
 // An effort override disables Codex's normal model restoration. Ask the
@@ -122,6 +119,9 @@ func (c *Client) StartThread(ctx context.Context, opts *types.ThreadOptions) (*T
 	request, err := threadconfig.BuildCreation(c.opts, opts, c.appServerWorkingDirectory())
 	if err != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", err)
+	}
+	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
+		return nil, fmt.Errorf("codex.Client.StartThread: %w", compatErr)
 	}
 	if policyErr := c.validateThreadWebSearchMode(ctx, request.WebSearchMode); policyErr != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", policyErr)
@@ -176,6 +176,9 @@ func (c *Client) ForkThread(ctx context.Context, sourceThreadID string, opts *ty
 	request, err := threadconfig.BuildCreation(c.opts, opts, c.appServerWorkingDirectory())
 	if err != nil {
 		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", err)
+	}
+	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
+		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", compatErr)
 	}
 	request.Params["threadId"] = sourceThreadID
 	if policyErr := c.validateThreadWebSearchMode(ctx, request.WebSearchMode); policyErr != nil {

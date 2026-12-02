@@ -117,6 +117,87 @@ func TestClient_ForkThread_ProviderContract(t *testing.T) {
 	}
 }
 
+func TestClient_EffectiveThreadCwd(t *testing.T) {
+	t.Parallel()
+
+	const providerCwd = "/provider/dir//project"
+	const requestedCwd = "requested/relative"
+	tests := []struct {
+		name      string
+		requested string
+		readback  string
+		want      string
+	}{
+		{name: "provider cwd with explicit request", requested: requestedCwd, readback: `,"cwd":"/provider/dir//project"`, want: providerCwd},
+		{name: "provider cwd with absent request", readback: `,"cwd":"/provider/dir//project"`, want: providerCwd},
+		{name: "relative provider cwd", requested: requestedCwd, readback: `,"cwd":"provider/relative"`, want: "provider/relative"},
+		{name: "legacy reply", requested: requestedCwd, want: requestedCwd},
+		{name: "legacy reply without request"},
+		{name: "null", requested: requestedCwd, readback: `,"cwd":null`},
+		{name: "empty", requested: requestedCwd, readback: `,"cwd":""`},
+		{name: "wrong type", requested: requestedCwd, readback: `,"cwd":{"path":"/provider/dir"}`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, server := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+				return jsonrpc.Response{
+					ID:     req.ID,
+					Result: json.RawMessage(`{"thread":{"id":"result","cwd":"/historical/nested"}` + test.readback + `}`),
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+
+			threadOptions := &types.ThreadOptions{Cwd: test.requested}
+			started, err := client.StartThread(ctx, threadOptions)
+			if err != nil || started.Cwd() != test.want {
+				t.Errorf("StartThread = %+v, %v, want cwd %q", started, err, test.want)
+			}
+			forked, _, err := client.ForkThread(ctx, "source", threadOptions)
+			if err != nil || forked.Cwd() != test.want {
+				t.Errorf("ForkThread = %+v, %v, want cwd %q", forked, err, test.want)
+			}
+			resumed, err := client.ResumeThread(ctx, "source", &types.ResumeOptions{Cwd: test.requested})
+			if err != nil || resumed.Cwd() != test.want {
+				t.Errorf("ResumeThread = %+v, %v, want cwd %q", resumed, err, test.want)
+			}
+
+			wire := observedThreadRequests(t, server)
+			assertThreadRequestMethods(t, wire, "thread/start", "thread/fork", "thread/resume")
+			if test.requested == "" {
+				assertThreadConfigJSON(t, wire[0].Params, `{"sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[1].Params, `{"threadId":"source","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[2].Params, `{"threadId":"source"}`)
+			} else {
+				assertThreadConfigJSON(t, wire[0].Params, `{"cwd":"requested/relative","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[1].Params, `{"threadId":"source","cwd":"requested/relative","sandbox":"read-only","approvalPolicy":"on-request"}`)
+				assertThreadConfigJSON(t, wire[2].Params, `{"threadId":"source","cwd":"requested/relative"}`)
+			}
+		})
+	}
+}
+
+func TestClient_LegacyResumeDoesNotUseLaunchCwd(t *testing.T) {
+	t.Parallel()
+
+	client, server := setupMockClient(t, types.NewCodexOptions().WithCwd(t.TempDir()), func(req jsonrpc.Request) jsonrpc.Response {
+		return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"thread":{"id":"saved"}}`)}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	thread, err := client.ResumeThread(ctx, "saved", nil)
+	if err != nil || thread.Cwd() != "" {
+		t.Fatalf("ResumeThread = %+v, %v, want unavailable cwd", thread, err)
+	}
+	wire := observedThreadRequests(t, server)
+	assertThreadRequestMethods(t, wire, "thread/resume")
+	assertThreadConfigJSON(t, wire[0].Params, `{"threadId":"saved"}`)
+}
+
 const canonicalTestThreadID = "67e55044-10b1-426f-9247-bb680e5fe0c8"
 
 func TestClient_AliasResumeFencesCanonicalHandle(t *testing.T) {
@@ -872,6 +953,8 @@ func TestClient_MCPServerConfigRejectsBeforeDispatch(t *testing.T) {
 		{"negative timeout", types.McpStdioConfig{Command: "local-mcp", StartupTimeoutMs: -1}, "negative"},
 		{"general Codex approval", types.McpStdioConfig{Command: "local-mcp", DefaultApprovalMode: types.ApprovalOnRequest}, "types.MCPToolApprovalPrompt"},
 		{"invalid MCP approval", types.McpStdioConfig{Command: "local-mcp", ToolApprovalMode: types.MCPToolApprovalMode(secret)}, "approval mode"},
+		{"invalid stdio startup readiness", types.McpStdioConfig{Command: "local-mcp", StartupReadiness: types.MCPStartupReadiness(secret)}, "startup readiness"},
+		{"invalid http startup readiness", types.McpStreamableHTTPConfig{URL: endpoint, StartupReadiness: types.MCPStartupReadiness(secret)}, "startup readiness"},
 		{"conflicting approvals", types.McpStdioConfig{Command: "local-mcp", DefaultApprovalMode: types.ApprovalPolicy("auto"), ToolApprovalMode: types.MCPToolApprovalPrompt}, "conflicts"},
 		{"raw token", types.McpStreamableHTTPConfig{URL: endpoint, BearerToken: secret}, "BearerTokenEnvVar"},
 		{"malformed URL", types.McpStreamableHTTPConfig{URL: "https://mcp.example.test/" + secret + "%"}, "URL"},
@@ -902,6 +985,141 @@ func TestClient_MCPServerConfigRejectsBeforeDispatch(t *testing.T) {
 			}
 			assertThreadRequestMethods(t, observedThreadRequests(t, server))
 		})
+	}
+}
+
+func TestClient_MCPStartupReadinessEncodesAndSnapshotsOnStartAndFork(t *testing.T) {
+	t.Parallel()
+
+	defaultRequired := false
+	forkRequired := true
+	defaults := map[string]types.McpServerConfig{
+		"local": types.McpStdioConfig{
+			Command:          "local-mcp",
+			Required:         &defaultRequired,
+			StartupReadiness: types.MCPStartupReadinessCatalog,
+		},
+	}
+	overrides := map[string]types.McpServerConfig{
+		"remote": &types.McpStreamableHTTPConfig{
+			URL:              "https://mcp.example.test/mcp",
+			Required:         &forkRequired,
+			StartupReadiness: types.MCPStartupReadinessConnection,
+		},
+	}
+	c, server := setupMockClient(t, types.NewCodexOptions().WithMCPServers(defaults), func(req jsonrpc.Request) jsonrpc.Response {
+		switch req.Method {
+		case "thread/start":
+			return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"thread":{"id":"source"}}`)}
+		case "thread/fork":
+			return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"thread":{"id":"fork"}}`)}
+		default:
+			return jsonrpc.Response{ID: req.ID, Error: &jsonrpc.RPCError{Code: -32601, Message: "unexpected method"}}
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	source, err := c.StartThread(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultRequired = true
+	if _, _, forkErr := c.ForkThread(ctx, source.ID(), &types.ThreadOptions{MCPServers: overrides}); forkErr != nil {
+		t.Fatal(forkErr)
+	}
+	forkRequired = false
+
+	requests := observedThreadRequests(t, server)
+	assertThreadRequestMethods(t, requests, "thread/start", "thread/fork")
+	assertThreadConfigJSON(t, requests[0].Params, `{
+		"sandbox":"read-only", "approvalPolicy":"on-request",
+		"config":{"mcp_servers":{"local":{"command":"local-mcp","required":false,"startup_readiness":"catalog"}}}
+	}`)
+	assertThreadConfigJSON(t, requests[1].Params, `{
+		"threadId":"source", "sandbox":"read-only", "approvalPolicy":"on-request",
+		"config":{"mcp_servers":{"remote":{"url":"https://mcp.example.test/mcp","required":true,"startup_readiness":"connection"}}}
+	}`)
+}
+
+func TestClient_MCPStartupReadinessRejectsLegacyPeerBeforeDispatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires POSIX /bin/sh")
+	}
+	t.Parallel()
+
+	fixtureDir := t.TempDir()
+	requestsLog := filepath.Join(fixtureDir, "requests.log")
+	helper := filepath.Join(fixtureDir, "codex-0144")
+	script := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex-cli 0.144.1"; exit 0; fi
+IFS= read -r _initialize
+printf '%%s\n' '{"id":1,"result":{}}'
+IFS= read -r _initialized
+while IFS= read -r line; do
+  printf '%%s\n' "$line" >> %q
+  printf '%%s\n' '{"id":2,"result":{"thread":{"id":"legacy-thread"}}}'
+done
+`, requestsLog)
+	writeClientExecutable(t, helper, script)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := NewClient(ctx, types.NewCodexOptions().WithCLIPath(helper))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer closeCancel()
+		_ = c.Close(closeCtx)
+	})
+	if connectErr := c.Connect(ctx); connectErr != nil {
+		t.Fatal(connectErr)
+	}
+
+	requiredTrue := true
+	readinessOpts := &types.ThreadOptions{
+		MCPServers: map[string]types.McpServerConfig{
+			"fixture": types.McpStdioConfig{
+				Command:          "local-mcp",
+				Required:         &requiredTrue,
+				StartupReadiness: types.MCPStartupReadinessConnection,
+			},
+		},
+	}
+	if _, startErr := c.StartThread(ctx, readinessOpts); !types.IsUnsupportedMCPStartupReadinessError(startErr) {
+		t.Fatalf("StartThread err = %v, want UnsupportedMCPStartupReadinessError", startErr)
+	}
+	if _, _, forkErr := c.ForkThread(ctx, "source", readinessOpts); !types.IsUnsupportedMCPStartupReadinessError(forkErr) {
+		t.Fatalf("ForkThread err = %v, want UnsupportedMCPStartupReadinessError", forkErr)
+	}
+	if _, statErr := os.Stat(requestsLog); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("rejected startup_readiness dispatched unexpected wire request (stat err=%v)", statErr)
+	}
+
+	// Required-only config without startup_readiness remains supported on 0.144.1.
+	requiredOnly := &types.ThreadOptions{
+		MCPServers: map[string]types.McpServerConfig{
+			"fixture": types.McpStdioConfig{
+				Command:  "local-mcp",
+				Required: &requiredTrue,
+			},
+		},
+	}
+	thread, err := c.StartThread(ctx, requiredOnly)
+	if err != nil {
+		t.Fatalf("StartThread required-only on 0.144.1 failed: %v", err)
+	}
+	if thread.ID() != "legacy-thread" {
+		t.Fatalf("thread ID = %q, want legacy-thread", thread.ID())
+	}
+	logged, err := os.ReadFile(requestsLog)
+	if err != nil {
+		t.Fatalf("read logged requests: %v", err)
+	}
+	if !strings.Contains(string(logged), `"required":true`) || strings.Contains(string(logged), `startup_readiness`) {
+		t.Fatalf("unexpected wire request sent to 0.144.1: %s", logged)
 	}
 }
 

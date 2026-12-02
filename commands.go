@@ -39,12 +39,14 @@ var ErrModelPagination = errors.New("codex model pagination invalid")
 // ListModels returns the complete model inventory for the provider's default
 // filters, in server order. It follows up to 100 pages and returns nil data
 // if pagination fails. Use ListModelsPage to control pagination or filters.
+// The provider enforces permissions and runtime capability checks.
 func (c *Client) ListModels(ctx context.Context) ([]types.ModelInfo, error) {
 	return commands.ListModels(ctx, c.sendRaw, ErrModelPagination)
 }
 
 // ListModelsPage requests one page of models. Pass the previous page's
-// NextCursor and the same filter options to continue.
+// NextCursor and the same filter options to continue. The provider enforces
+// permissions and runtime capability checks.
 func (c *Client) ListModelsPage(ctx context.Context, opts *types.ModelListOptions) (*types.ModelListResult, error) {
 	return commands.ListModelsPage(ctx, c.sendRaw, opts)
 }
@@ -70,22 +72,34 @@ func (c *Client) ListMCPServerStatusPage(ctx context.Context, opts *types.MCPSer
 	return commands.ListMCPServerStatusPage(ctx, c.sendRaw, opts)
 }
 
-// ListApps returns the connectors / apps available to the current
-// principal. Maps to slash command /apps.
-//
-// CAVEAT: in codex 0.121.0 with ChatGPT auth, the upstream
-// chatgpt.com endpoint frequently returns HTTP 403 Forbidden,
-// surfacing as an *types.RPCError with code -32603. Callers should
-// inspect the returned error and degrade gracefully (e.g., hide the
-// /apps surface in their UI).
+// ErrAppPagination indicates that the app inventory returned a repeated
+// cursor or exceeded the SDK's pagination bound.
+var ErrAppPagination = errors.New("codex app pagination invalid")
+
+// ListApps returns the complete experimental app inventory in server order
+// for the provider's default filters. It follows up to 100 pages and returns
+// nil data if any page fails. Use ListAppsPage to control pagination or filters.
+// Provider authorization errors, including upstream HTTP 403, are returned
+// as typed RPC errors.
 func (c *Client) ListApps(ctx context.Context) ([]types.AppInfo, error) {
-	return commands.ListApps(ctx, c.sendRaw)
+	return commands.ListApps(ctx, c.sendRaw, ErrAppPagination)
+}
+
+// ListAppsPage requests one page of the experimental app inventory. Pass the
+// previous page's NextCursor and the same options to continue.
+func (c *Client) ListAppsPage(ctx context.Context, opts *types.AppListOptions) (*types.AppListResult, error) {
+	return commands.ListAppsPage(ctx, c.sendRaw, opts)
 }
 
 // ListSkills returns every skill discovered across system, user, and
 // project scopes. Codex returns skills GROUPED BY discovery directory
 // — each top-level entry covers one cwd's worth of skills, plus any
 // parse errors encountered for SKILL.md files in that directory.
+//
+// When CodexOptions.DefaultCwd is set, ListSkills requests that single cwd;
+// otherwise it sends an empty request and uses the provider's default working
+// directory. Use ListSkillsWithOptions to select multiple cwds, rely on the
+// provider default cwd independently of DefaultCwd, or force a cache reload.
 //
 // To get a flat list, concatenate Skills across every group. Most
 // callers keep the grouping to display per-scope breakdowns matching
@@ -98,6 +112,19 @@ func (c *Client) ListSkills(ctx context.Context) ([]types.SkillsCwdGroup, error)
 		cwd = c.opts.DefaultCwd
 	}
 	return commands.ListSkills(ctx, c.sendRaw, cwd)
+}
+
+// ListSkillsWithOptions queries `skills/list` with explicit discovery options.
+//
+// Unlike ListSkills, nil or zero options omit `cwds` so Codex uses the
+// provider's default working directory rather than projecting
+// CodexOptions.DefaultCwd. Explicit Cwds are forwarded in caller order, and
+// an explicit ForceReload value (false or true) is forwarded verbatim.
+//
+// Codex owns discovery paths, cache invalidation, grouping, and plugin
+// ownership metadata. Read-only.
+func (c *Client) ListSkillsWithOptions(ctx context.Context, opts *types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	return commands.ListSkillsWithOptions(ctx, c.sendRaw, opts)
 }
 
 // ReadAccount returns the authenticated principal's identity (auth
@@ -140,8 +167,9 @@ func (c *Client) GetAuthStatus(ctx context.Context) (*types.AuthStatus, error) {
 //
 //	{"keyPath": "...", "mergeStrategy": "replace", "value": <any>}
 //
-// Returns metadata about the write (status, file path, content
-// hash) — useful for verifying the change persisted.
+// Returns the provider status, file path, content hash, and any override
+// metadata. A status of "okOverridden" may indicate a persisted value that
+// differs from the effective configuration.
 //
 // Maps to the data-side of slash commands /model, /permissions,
 // /personality, /fast, /statusline, /title.
@@ -152,7 +180,8 @@ func (c *Client) WriteConfigValue(ctx context.Context, keyPath string, value any
 // WriteConfigBatch applies multiple config edits atomically. Codex
 // performs the writes as a single transaction — either all succeed
 // or none do. Each edit may carry its own MergeStrategy; if zero,
-// MergeReplace is substituted before sending.
+// MergeReplace is substituted before sending. The response includes the
+// provider's status and any override metadata.
 //
 // Wire shape (verified live + against codex 0.121.0 schema):
 //
@@ -174,26 +203,30 @@ func (c *Client) rejectHookConfigWrite(callerName, keyPath string) error {
 	return fmt.Errorf("codex.Client.%s: refusing to write %q while WithHookCallback owns generated hooks.json; close this client or create one without WithHookCallback", callerName, keyPath)
 }
 
-// SetModel is sugar for `WriteConfigValue("model", model, MergeReplace)`.
-// Mid-session model switching survives subsequent turns.
+// SetModel writes the configured model default. It returns a
+// [*types.ConfigWriteOverriddenError] when the provider reports an override.
+// The file may already contain the requested value. Use ReadConfig to check
+// the effective configuration.
 func (c *Client) SetModel(ctx context.Context, model string) error {
 	return commands.SetModel(ctx, c.sendRaw, model, c.rejectHookConfigWrite)
 }
 
 // SetReasoningEffort is sugar for
 // `WriteConfigValue("model_reasoning_effort", effort, MergeReplace)`.
-// Valid effort values are model-dependent; discover them from
-// ModelInfo.SupportedReasoningEfforts instead of hard-coding support.
+// Discover model-specific effort values from ModelInfo.SupportedReasoningEfforts.
+// SetReasoningEffort returns a [*types.ConfigWriteOverriddenError] when the
+// provider reports an override, even if the file was saved.
 func (c *Client) SetReasoningEffort(ctx context.Context, effort string) error {
 	return commands.SetReasoningEffort(ctx, c.sendRaw, effort, c.rejectHookConfigWrite)
 }
 
 // SetApprovalPolicy is sugar for
 // `WriteConfigValue("approval_policy", encodedPolicy, MergeReplace)`.
-// Use to change codex's approval stance mid-session (e.g., switch from
-// `untrusted` to `never` after the user gains confidence). The public
-// policy remains string-typed; the SDK encodes codex's structured
-// granular variant internally.
+// This writes the configured approval default. Use ReadConfig to inspect the
+// effective default and thread options to select policy for a new thread.
+// Codex can retain an already-running thread's policy. If the provider reports
+// an override, SetApprovalPolicy returns a [*types.ConfigWriteOverriddenError]
+// even if the file was saved. The SDK encodes granular policy internally.
 func (c *Client) SetApprovalPolicy(ctx context.Context, policy types.ApprovalPolicy) error {
 	return commands.SetApprovalPolicy(ctx, c.sendRaw, policy, c.rejectHookConfigWrite, c.validateApprovalPolicy)
 }
