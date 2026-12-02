@@ -143,6 +143,64 @@ func TestClient_ApprovalCallback_MethodSpecificReplies(t *testing.T) {
 	assertApprovalReply(t, server, `"mcp-form"`, `{"action":"accept","content":{"selected":"brief","includeDetails":false},"_meta":{"source":"test"}}`)
 }
 
+func TestClient_ApprovalCallback_CommandContextAndReplyIDs(t *testing.T) {
+	t.Parallel()
+	opts := types.NewCodexOptions().WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+		command, ok := req.(*types.CommandExecutionApprovalRequest)
+		if !ok || command.ItemID != "shared" || command.ApprovalID == nil {
+			return types.ApprovalDeny{Reason: "unexpected request"}
+		}
+		switch {
+		case command.Kind == types.CommandApprovalCommand && *command.ApprovalID == "network" &&
+			command.EnvironmentID != nil && *command.EnvironmentID == "fixture-env" &&
+			command.NetworkApprovalContext != nil && command.NetworkApprovalContext.Host == "fixture.invalid" &&
+			command.NetworkApprovalContext.Protocol == types.NetworkApprovalHTTPS &&
+			command.CommandActions != nil && string(*command.CommandActions) == `{"future":"shape"}`:
+			return types.ApprovalDeny{Reason: "network destination requires separate review"}
+		case command.Kind == types.CommandApprovalWriteStdin && *command.ApprovalID == "stdin" &&
+			command.EnvironmentID == nil && command.NetworkApprovalContext == nil &&
+			command.Command == "" && command.Cwd == "":
+			return types.ApprovalDeny{Reason: "stdin is unsupported"}
+		default:
+			return types.ApprovalDeny{Reason: "unexpected command context"}
+		}
+	})
+	_, server := setupMockClient(t, opts, nil)
+	server.push(json.RawMessage(`{"id":-9007199254740993,"method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"shared","approvalId":"network","environmentId":"fixture-env","startedAtMs":1,"kind":"command","command":"pwd","cwd":"/work","networkApprovalContext":{"host":"fixture.invalid","protocol":"https"},"commandActions":{"future":"shape"}}}`))
+	server.push(json.RawMessage(`{"id":"stdin-callback","method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"shared","approvalId":"stdin","environmentId":null,"startedAtMs":2,"kind":"writeStdin","command":null,"cwd":null}}`))
+	assertApprovalReply(t, server, "-9007199254740993", `{"decision":"decline","reason":"network destination requires separate review"}`)
+	assertApprovalReply(t, server, `"stdin-callback"`, `{"decision":"decline","reason":"stdin is unsupported"}`)
+}
+
+func TestClient_ApprovalCallback_RejectsMalformedNetworkContext(t *testing.T) {
+	t.Parallel()
+	var callbacks atomic.Int32
+	opts := types.NewCodexOptions().WithApprovalCallback(func(context.Context, types.ApprovalRequest) types.ApprovalDecision {
+		callbacks.Add(1)
+		return types.ApprovalAccept{}
+	})
+	_, server := setupMockClient(t, opts, nil)
+	server.push(json.RawMessage(`{"id":"malformed-network","method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"i","startedAtMs":1,"kind":"command","networkApprovalContext":{"host":"fixture.invalid","protocol":null}}}`))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	raw := awaitExecutionTest(t, ctx, server.approvalReplies)
+	var reply struct {
+		ID     json.RawMessage   `json:"id"`
+		Result json.RawMessage   `json:"result"`
+		Error  *jsonrpc.RPCError `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if string(reply.ID) != `"malformed-network"` || reply.Error == nil || reply.Error.Code != -32000 || reply.Result != nil {
+		t.Errorf("reply = %s, want parse error on the original request ID", raw)
+	}
+	if count := callbacks.Load(); count != 0 {
+		t.Errorf("callback ran %d times for malformed context", count)
+	}
+}
+
 func TestClient_ApprovalCallback_CanceledDecisionDeniesGrant(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -170,6 +228,8 @@ func TestClient_ApprovalCallback_DefaultReplies(t *testing.T) {
 	assertApprovalReply(t, server, "1", `{"permissions":{},"scope":"turn"}`)
 	server.push(json.RawMessage(`{"id":2,"method":"mcpServer/elicitation/request","params":{"threadId":"T","turnId":"U","serverName":"forms","mode":"url","message":"Connect account","url":"https://example.com/connect","elicitationId":"flow-1"}}`))
 	assertApprovalReply(t, server, "2", `{"action":"decline"}`)
+	server.push(json.RawMessage(`{"id":3,"method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"i","kind":"provider/future","command":null,"startedAtMs":1782904297563}}`))
+	assertApprovalReply(t, server, "3", `{"decision":"decline","reason":"no approval callback configured"}`)
 }
 
 func TestClient_ApprovalCallback_ElicitationModeCannotChange(t *testing.T) {

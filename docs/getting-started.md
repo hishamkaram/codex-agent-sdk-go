@@ -126,11 +126,13 @@ files outside the sandbox. Register a callback via
 opts := types.NewCodexOptions().
     WithSandbox(types.SandboxWorkspaceWrite).
     WithApprovalPolicy(types.ApprovalUntrusted).
-    WithApprovalCallback(func(ctx context.Context, req types.ApprovalRequest) types.ApprovalDecision {
-        if r, ok := req.(*types.CommandExecutionApprovalRequest); ok {
-            if isSafe(r.Command) { return types.ApprovalAccept{} }
+    WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+        command, ok := req.(*types.CommandExecutionApprovalRequest)
+        if !ok || command.Kind != types.CommandApprovalCommand ||
+            command.EnvironmentID != nil || command.NetworkApprovalContext != nil {
+            return types.ApprovalDeny{Reason: "approval context requires separate review"}
         }
-        return types.ApprovalDeny{Reason: "not allowlisted"}
+        return types.ApprovalDeny{Reason: "command requires explicit approval"}
     })
 ```
 

@@ -41,14 +41,26 @@ field names preferred in this order: flat > nested.
 | `thread/fork` | `{threadId,…,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
+| `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |
 | `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
+| `skills/list` | `{cwds?,forceReload?}` | `{data:[{cwd,skills,errors}]}` | `Client.ListSkills`, `Client.ListSkillsWithOptions` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |
 | `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?}` | `{turn:{id,…}}` | `Thread.RunStreamed` |
 | `turn/interrupt` | `{threadId,turnId}` | `{}` | `Thread.Interrupt`, `Client.InterruptThreadTurn` |
 | `thread/backgroundTerminals/list` | `{threadId,cursor?,limit}` | `{data:[…],nextCursor?}` | `Client.ListBackgroundTerminals` |
 | `thread/backgroundTerminals/terminate` | `{threadId,processId}` | `{terminated}` | `Client.TerminateBackgroundTerminal` |
 | `thread/backgroundTerminals/clean` | `{threadId}` | `{}` | `Client.CleanBackgroundTerminals`, `Thread.CleanBackgroundTerminals` |
+
+`model/list` projects provider capability metadata onto `types.ModelInfo`,
+including nullable `multiAgentVersion`, ordered `serviceTiers`
+(`{id,name,description}`), `defaultServiceTier`, `modelSpecialty`, and
+`availableAccessPrograms` (`{cyber,daybreakAvailability?}`). Absent or null
+values stay `nil` (distinct from explicit `"disabled"` or `"default"`), explicit
+empty wire arrays stay non-nil empty slices, unknown future enum strings are
+preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
+decoded as reported. The provider enforces authorization and runtime capability
+checks.
 
 Thread-scoped web search and reasoning defaults use
 `config.web_search` and `config.model_reasoning_effort`. Start and fork also
@@ -332,7 +344,9 @@ cancellation and reuse contract.
 - Vendored schema: `internal/events/testdata/schema/codex_app_server_protocol.v2.schemas.json`
   (stable Codex 0.171.0, from `codex --enable hooks app-server generate-json-schema`).
   The aggregate matches the [official tagged schema](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.v2.schemas.json).
-  Earlier fixtures retain their original protocol shapes.
+  The separate `CommandExecutionRequestApprovalParams.json` fixture comes
+  from native Codex 0.172.0 schema generation. Other split fixtures retain
+  their original protocol shapes.
 - `internal/jsonrpc/types.go` — envelope types
 - `internal/events/parser.go` — method → event dispatch
 - `internal/events/items.go` — item.type → ThreadItem dispatch

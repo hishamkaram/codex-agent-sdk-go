@@ -303,6 +303,37 @@ func IsUnsupportedApprovalPolicyError(err error) bool {
 	return errors.As(err, &e)
 }
 
+// UnsupportedMCPStartupReadinessError reports that the connected Codex CLI
+// predates support for per-server MCP startup_readiness configuration.
+type UnsupportedMCPStartupReadinessError struct {
+	Readiness  MCPStartupReadiness
+	CLIVersion string
+}
+
+// Error implements the error interface.
+func (e *UnsupportedMCPStartupReadinessError) Error() string {
+	if e == nil {
+		return "<nil UnsupportedMCPStartupReadinessError>"
+	}
+	return fmt.Sprintf("MCP startup readiness %q is not supported by codex CLI %s", e.Readiness, e.CLIVersion)
+}
+
+// NewUnsupportedMCPStartupReadinessError constructs an
+// UnsupportedMCPStartupReadinessError.
+func NewUnsupportedMCPStartupReadinessError(
+	readiness MCPStartupReadiness,
+	cliVersion string,
+) *UnsupportedMCPStartupReadinessError {
+	return &UnsupportedMCPStartupReadinessError{Readiness: readiness, CLIVersion: cliVersion}
+}
+
+// IsUnsupportedMCPStartupReadinessError reports whether err is an
+// *UnsupportedMCPStartupReadinessError.
+func IsUnsupportedMCPStartupReadinessError(err error) bool {
+	var e *UnsupportedMCPStartupReadinessError
+	return errors.As(err, &e)
+}
+
 // MCPServerOAuthRequiredError is returned by inventory methods (e.g.,
 // ListMCPServerStatus) when one of the configured MCP servers needs the
 // user to complete an OAuth handshake before tools can be listed. Call

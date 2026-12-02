@@ -1,8 +1,10 @@
 package types
 
-// CyberAccessProgram selects an authorized program for one turn. Authorization
-// and model restrictions remain with the app-server provider. Runtime
-// support is proved for a direct native Linux app-server executable.
+// CyberAccessProgram identifies a cyber access program for explicit turn
+// selection (RunOptions.CyberAccessProgram) and for provider-advertised model
+// catalog metadata (ModelAccessPrograms.Cyber). The app-server provider
+// enforces authorization and model restrictions. Runtime turn-selection support
+// is proved for a direct native Linux app-server executable.
 type CyberAccessProgram string
 
 const (

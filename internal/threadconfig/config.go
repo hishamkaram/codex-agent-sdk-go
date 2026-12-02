@@ -49,10 +49,11 @@ func buildThreadConfig(opts threadConfigOverrides) map[string]any {
 // CreationRequest couples the wire settings with the evidence required
 // before the Client can register the returned thread.
 type CreationRequest struct {
-	Params         map[string]any
-	cwd            string
-	workspaceWrite *workspaceWriteSettings
-	WebSearchMode  types.WebSearchMode
+	Params              map[string]any
+	cwd                 string
+	workspaceWrite      *workspaceWriteSettings
+	WebSearchMode       types.WebSearchMode
+	MCPStartupReadiness types.MCPStartupReadiness
 }
 
 // BuildCreation builds the common start and fork request fields.
@@ -111,16 +112,40 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		}
 	}
 	return CreationRequest{
-		Params: params, cwd: cwd, workspaceWrite: workspaceWrite, WebSearchMode: overrides.webSearchMode,
+		Params:              params,
+		cwd:                 cwd,
+		workspaceWrite:      workspaceWrite,
+		WebSearchMode:       overrides.webSearchMode,
+		MCPStartupReadiness: firstMCPStartupReadiness(servers),
 	}, nil
 }
 
-// ResponseCwd checks the launch result against any requested workspace policy.
+// ResponseCwd reads the provider's cwd and verifies any requested workspace policy.
 func (r CreationRequest) ResponseCwd(result json.RawMessage, id string) (string, error) {
 	if r.workspaceWrite == nil {
-		return r.cwd, nil
+		return DecodeResponseCwd(result, r.cwd), nil
 	}
 	return verifyWorkspaceWrite(result, id, r.cwd, r.workspaceWrite)
+}
+
+// DecodeResponseCwd projects the provider's top-level cwd for a thread handle.
+// An omitted field permits a legacy fallback to the cwd sent in the request.
+// An explicit empty, null, or non-string value leaves cwd unknown.
+func DecodeResponseCwd(result json.RawMessage, requestedCwd string) string {
+	var reply *struct {
+		Cwd json.RawMessage `json:"cwd"`
+	}
+	if err := json.Unmarshal(result, &reply); err != nil || reply == nil {
+		return ""
+	}
+	if reply.Cwd == nil {
+		return requestedCwd
+	}
+	var cwd string
+	if err := json.Unmarshal(reply.Cwd, &cwd); err != nil {
+		return ""
+	}
+	return cwd
 }
 
 // ResumeOverrides holds the configurable policies supported by thread/resume.

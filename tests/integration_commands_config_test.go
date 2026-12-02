@@ -4,9 +4,16 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	codex "github.com/hishamkaram/codex-agent-sdk-go"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -31,6 +38,91 @@ func TestIntCmd_WriteConfigValue_RoundTrip(t *testing.T) {
 		t.Errorf("expected ConfigWriteResponse with Status populated, got %+v", resp)
 	}
 	t.Logf("round-tripped model=%q status=%q", model, resp.Status)
+}
+
+func TestCodex0172ConfigWriteOverride(t *testing.T) {
+	cli := os.Getenv("CODEX_SDK_0172_CLI")
+	if cli == "" {
+		t.Skip("set CODEX_SDK_0172_CLI to a native Codex 0.172.0 executable")
+	}
+	if !filepath.IsAbs(cli) {
+		t.Fatal("CODEX_SDK_0172_CLI must be absolute")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	defer cancel()
+
+	home, workspace := t.TempDir(), t.TempDir()
+	env := []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}
+	version := exec.CommandContext(ctx, cli, "--version")
+	version.Env = env
+	version.Dir = workspace
+	out, err := version.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "codex-cli 0.172.0" {
+		t.Fatalf("need native Codex 0.172.0, version output %q, error %v", out, err)
+	}
+
+	const effectiveModel = "sdk-fixture-effective-model"
+	opts := types.NewCodexOptions().WithCLIPath(cli).WithCwd(workspace).
+		WithEnvReplacement(env...).WithExtraArgs("-c", `model="`+effectiveModel+`"`)
+	client, err := codex.NewClient(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		if err := client.Close(cleanup); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+	})
+	if err := client.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	assertValues := func(savedModel string) {
+		t.Helper()
+		stored, err := os.ReadFile(filepath.Join(home, "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(stored), `model = "`+savedModel+`"`) {
+			t.Fatalf("config.toml did not contain persisted model %q", savedModel)
+		}
+		config, err := client.ReadConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if config.Model == nil || *config.Model != effectiveModel {
+			t.Fatalf("effective model did not match session model %q", effectiveModel)
+		}
+	}
+
+	const savedByWrite = "sdk-fixture-saved-by-write"
+	result, err := client.WriteConfigValue(ctx, "model", savedByWrite, types.MergeReplace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata := result.OverriddenMetadata; result.Status != "okOverridden" || metadata == nil || string(metadata.EffectiveValue) != `"`+effectiveModel+`"` {
+		t.Fatalf("Codex did not report okOverridden and the session model")
+	}
+	var layer struct {
+		Name struct {
+			Type string `json:"type"`
+		} `json:"name"`
+	}
+	if err := json.Unmarshal(result.OverriddenMetadata.OverridingLayer, &layer); err != nil || layer.Name.Type != "sessionFlags" {
+		t.Fatalf("expected sessionFlags overriding layer, decode error = %v", err)
+	}
+	assertValues(savedByWrite)
+
+	const savedBySetter = "sdk-fixture-saved-by-setter"
+	err = client.SetModel(ctx, savedBySetter)
+	var override *types.ConfigWriteOverriddenError
+	if !errors.As(err, &override) || override.KeyPath != "model" {
+		t.Fatalf("SetModel error = %v, want typed override for model", err)
+	}
+	assertValues(savedBySetter)
+	t.Log("Codex 0.172.0 returned sessionFlags override metadata and persisted both writes while retaining the effective session model")
 }
 
 func TestIntCmd_WriteConfigValue_UnknownKey(t *testing.T) {

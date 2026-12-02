@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -55,5 +56,28 @@ func TestWriteConfigBatchCopiesAndNormalizesEdits(t *testing.T) {
 	}
 	if response == nil || response.Status != "ok" || edits[0].MergeStrategy != "" || edits[1].MergeStrategy != types.MergeUpsert {
 		t.Fatalf("response = %+v, caller edits = %+v, want success and unmodified edits", response, edits)
+	}
+}
+
+func TestSetApprovalPolicyPreservesValidationError(t *testing.T) {
+	t.Parallel()
+
+	rejected := errors.New("fixture approval policy is unsupported")
+	validate := func(policy types.ApprovalPolicy) error {
+		if policy != types.ApprovalOnRequest {
+			t.Fatalf("checked approval policy %q, want on-request", policy)
+		}
+		return rejected
+	}
+	send := func(context.Context, string, string, any) (json.RawMessage, error) {
+		t.Fatal("sent a config write after approval policy validation failed")
+		return nil, nil
+	}
+	guard := func(string, string) error {
+		t.Fatal("checked the config key after approval policy validation failed")
+		return nil
+	}
+	if err := SetApprovalPolicy(t.Context(), send, types.ApprovalOnRequest, guard, validate); !errors.Is(err, rejected) {
+		t.Fatalf("SetApprovalPolicy error = %v, want the validation error", err)
 	}
 }

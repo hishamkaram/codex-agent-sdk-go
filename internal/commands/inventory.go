@@ -4,41 +4,51 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
-const maxModelListPages = 100
+const maxInventoryPages = 100
 
-func ListModels(ctx context.Context, send Send, paginationError error) ([]types.ModelInfo, error) {
-	var opts types.ModelListOptions
-	models := []types.ModelInfo{}
+func collectInventoryPages[T any](callerName string, paginationError error, listPage func(*string) ([]T, *string, error)) ([]T, error) {
+	var cursor *string
+	items := []T{}
 	seenCursors := make(map[string]struct{})
-	for range maxModelListPages {
-		page, err := listModelsPage(ctx, send, "ListModels", opts)
+	for range maxInventoryPages {
+		data, nextCursor, err := listPage(cursor)
 		if err != nil {
 			return nil, err
 		}
-		if page.Data == nil {
+		if data == nil {
 			// Older providers may omit data on a single terminal page.
-			if opts.Cursor == nil && page.NextCursor == nil {
+			if cursor == nil && nextCursor == nil {
 				return nil, nil
 			}
-			return nil, fmt.Errorf("codex.Client.ListModels: response data must be a non-null array")
+			return nil, fmt.Errorf("codex.Client.%s: response data must be a non-null array", callerName)
 		}
-		models = append(models, page.Data...)
-		if page.NextCursor == nil {
-			return models, nil
+		items = append(items, data...)
+		if nextCursor == nil {
+			return items, nil
 		}
-		cursor := *page.NextCursor
-		if _, seen := seenCursors[cursor]; seen {
-			return nil, fmt.Errorf("codex.Client.ListModels: repeated cursor: %w", paginationError)
+		if _, seen := seenCursors[*nextCursor]; seen {
+			return nil, fmt.Errorf("codex.Client.%s: repeated cursor: %w", callerName, paginationError)
 		}
-		seenCursors[cursor] = struct{}{}
-		opts.Cursor = page.NextCursor
+		seenCursors[*nextCursor] = struct{}{}
+		cursor = nextCursor
 	}
-	return nil, fmt.Errorf("codex.Client.ListModels: exceeded %d pages: %w", maxModelListPages, paginationError)
+	return nil, fmt.Errorf("codex.Client.%s: exceeded %d pages: %w", callerName, maxInventoryPages, paginationError)
+}
+
+func ListModels(ctx context.Context, send Send, paginationError error) ([]types.ModelInfo, error) {
+	return collectInventoryPages("ListModels", paginationError, func(cursor *string) ([]types.ModelInfo, *string, error) {
+		page, err := listModelsPage(ctx, send, "ListModels", types.ModelListOptions{Cursor: cursor})
+		if err != nil {
+			return nil, nil, err
+		}
+		return page.Data, page.NextCursor, nil
+	})
 }
 
 func ListModelsPage(ctx context.Context, send Send, opts *types.ModelListOptions) (*types.ModelListResult, error) {
@@ -119,34 +129,75 @@ func listMCPServerStatusPage(ctx context.Context, send Send, callerName string, 
 	return &result, nil
 }
 
-func ListApps(ctx context.Context, send Send) ([]types.AppInfo, error) {
-	resp, err := send(ctx, "ListApps", "app/list", map[string]any{})
+func ListApps(ctx context.Context, send Send, paginationError error) ([]types.AppInfo, error) {
+	return collectInventoryPages("ListApps", paginationError, func(cursor *string) ([]types.AppInfo, *string, error) {
+		page, err := listAppsPage(ctx, send, "ListApps", types.AppListOptions{Cursor: cursor})
+		if err != nil {
+			return nil, nil, err
+		}
+		return page.Data, page.NextCursor, nil
+	})
+}
+
+func ListAppsPage(ctx context.Context, send Send, opts *types.AppListOptions) (*types.AppListResult, error) {
+	var params types.AppListOptions
+	if opts != nil {
+		params = *opts
+	}
+	page, err := listAppsPage(ctx, send, "ListAppsPage", params)
+	if err != nil {
+		return nil, err
+	}
+	if page.Data == nil {
+		return nil, fmt.Errorf("codex.Client.ListAppsPage: response data must be a non-null array")
+	}
+	return page, nil
+}
+
+func listAppsPage(ctx context.Context, send Send, callerName string, params types.AppListOptions) (*types.AppListResult, error) {
+	resp, err := send(ctx, callerName, "app/list", params)
 	if err != nil {
 		return nil, err
 	}
 	var result types.AppListResult
 	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("codex.Client.ListApps: decode response: %w", err)
+		return nil, fmt.Errorf("codex.Client.%s: decode response: %w", callerName, err)
 	}
-	return result.Data, nil
+	return &result, nil
 }
 
 func ListSkills(ctx context.Context, send Send, defaultCwd string) ([]types.SkillsCwdGroup, error) {
-	resp, err := send(ctx, "ListSkills", "skills/list", buildSkillsListParams(defaultCwd))
+	var opts types.SkillsListOptions
+	if defaultCwd != "" {
+		opts.Cwds = []string{defaultCwd}
+	}
+	return listSkills(ctx, send, "ListSkills", opts)
+}
+
+func ListSkillsWithOptions(ctx context.Context, send Send, opts *types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	return listSkills(ctx, send, "ListSkillsWithOptions", snapshotSkillsListOptions(opts))
+}
+
+func listSkills(ctx context.Context, send Send, callerName string, params types.SkillsListOptions) ([]types.SkillsCwdGroup, error) {
+	resp, err := send(ctx, callerName, "skills/list", params)
 	if err != nil {
 		return nil, err
 	}
 	var result types.SkillsListResult
 	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("codex.Client.ListSkills: decode response: %w", err)
+		return nil, fmt.Errorf("codex.Client.%s: decode response: %w", callerName, err)
 	}
 	return result.Data, nil
 }
 
-func buildSkillsListParams(defaultCwd string) map[string]any {
-	params := map[string]any{}
-	if defaultCwd != "" {
-		params["cwds"] = []string{defaultCwd}
+func snapshotSkillsListOptions(opts *types.SkillsListOptions) types.SkillsListOptions {
+	if opts == nil {
+		return types.SkillsListOptions{}
 	}
-	return params
+	snapshot := types.SkillsListOptions{Cwds: slices.Clone(opts.Cwds)}
+	if opts.ForceReload != nil {
+		forceReload := *opts.ForceReload
+		snapshot.ForceReload = &forceReload
+	}
+	return snapshot
 }

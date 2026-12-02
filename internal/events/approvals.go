@@ -16,11 +16,11 @@ import (
 func ParseApprovalRequest(method string, params json.RawMessage) (types.ApprovalRequest, error) {
 	switch method {
 	case "item/commandExecution/requestApproval":
-		var r types.CommandExecutionApprovalRequest
-		if err := json.Unmarshal(params, &r); err != nil {
-			return nil, wrapParseErr(method, params, err)
+		r, err := parseCommandApproval(params)
+		if err != nil {
+			return nil, wrapParseErr(method, nil, err)
 		}
-		return &r, nil
+		return r, nil
 	case "item/fileChange/requestApproval":
 		var r types.FileChangeApprovalRequest
 		if err := json.Unmarshal(params, &r); err != nil {
@@ -51,6 +51,26 @@ func ParseApprovalRequest(method string, params json.RawMessage) (types.Approval
 		copy(cp, params)
 		return &types.UnknownApprovalRequest{Method: method, Params: cp}, nil
 	}
+}
+
+func parseCommandApproval(params json.RawMessage) (*types.CommandExecutionApprovalRequest, error) {
+	// Only omission selects the legacy kind. A null kind is malformed.
+	legacyKind := types.CommandApprovalCommand
+	wire := &struct {
+		types.CommandExecutionApprovalRequest
+		Kind *types.CommandExecutionApprovalKind `json:"kind"`
+	}{Kind: &legacyKind}
+	if err := json.Unmarshal(params, &wire); err != nil {
+		return nil, err
+	}
+	if wire == nil || wire.Kind == nil {
+		return nil, errors.New("command approval requires an object and a string kind when present")
+	}
+	r := &wire.CommandExecutionApprovalRequest
+	r.Kind = *wire.Kind
+	snapshot := json.RawMessage(bytes.Clone(params))
+	r.RawParams = &snapshot
+	return r, nil
 }
 
 // EncodeApprovalDecision selects the response contract from the incoming

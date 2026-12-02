@@ -2,6 +2,12 @@
 
 Set thread options on `StartThread` or `ForkThread` to configure one conversation. An explicit option overrides the corresponding SDK default. If both are empty, the app-server resolves the setting. The SDK sends these options in the thread request and leaves the shared Codex configuration file alone.
 
+## Working directory
+
+`Thread.Cwd()` is a snapshot from the start, resume, or fork response. It preserves the app-server's effective path spelling. A loaded resume can keep its existing cwd when the request asks for a different one. When an older peer omits cwd, the SDK falls back to the path sent in that request. A resume with no explicit cwd has no request fallback, even if the client set `WithCwd`. An explicit empty, null, or non-string cwd leaves the snapshot empty outside the strict workspace policy check.
+
+`Thread.GitDiff()` uses the snapshot as a directory on the SDK host. See [the local GitDiff requirements](commands.md#diff--threadgitdiff-local-or-clientgitdifftoremote-wire).
+
 ## Web search and reasoning
 
 Use `WithWebSearchMode` and `WithReasoningEffort` for client defaults. Both `ThreadOptions` and `ResumeOptions` can supply a different value. Use a fresh app-server connection for a persisted thread when applying resume overrides. Codex 0.171.0 can rejoin an already loaded thread and keep its existing settings. If the resume reply reports a different reasoning effort, the SDK returns `*types.ThreadResumeSettingsMismatchError`. The reply has no web-search readback. For an SDK-specified reasoning effort, the SDK reads the thread's model before resuming and supplies that model in the request. If the peer cannot report a model, the SDK returns an error before resuming.
@@ -73,6 +79,40 @@ Set `BearerTokenEnvVar` to the **name** of the token variable available to the
 Codex process. Replace uses of the deprecated raw `BearerToken` field with that
 environment reference. For HTTP authentication flows, use the typed `Auth`
 option. See the [MCP example](../examples/with_mcp/main.go).
+
+### MCP startup readiness and required servers
+
+Both MCP transports expose `Required` and `StartupReadiness` on thread
+start and fork. Leave `Required` nil for the provider default. Set it to
+`true` for a server whose startup failure should fail thread startup. Set
+`StartupReadiness` to `types.MCPStartupReadinessConnection` to select
+connection readiness, or `types.MCPStartupReadinessCatalog` to allow a
+valid cached catalog to satisfy startup. The empty value uses the provider
+default. Codex owns process launch, catalog caching, and readiness.
+
+Codex 0.172.0 enables lazy stdio startup by default for normal chat sessions.
+With a matching warm catalog, the native test observed these outcomes:
+
+- An optional server stayed dormant through the eager startup batch and
+  launched on the first tool call.
+- A required server with catalog readiness satisfied thread startup from
+  cache while its process stayed dormant.
+- A required server with connection readiness started a fresh handshake.
+  Thread startup returned a provider error when that handshake failed.
+
+Subagent sessions can use a separate defer policy. An MCP inventory query
+can itself start a dormant server. Use `MCPServerStatus.RuntimeStatus` for
+peer-reported connection state and treat tool definitions as catalog data.
+
+Codex 0.158.0 supports per-server startup readiness. The SDK rejects
+explicit readiness before sending start or fork when the CLI reports a
+version earlier than 0.158.0. Required-only overrides still work on the
+0.144.1 compatibility floor. When the CLI version is unknown, the SDK
+forwards the setting and the provider determines its effect.
+
+See the [launch options](launch-options.md#mcp-lazy-startup-fallback) for
+the provider-side eager fallback and the [coverage matrix](../tests/coverage_matrix.md#native-mcp-startup-readiness)
+for native test commands.
 
 ## Approved-plan handoff
 

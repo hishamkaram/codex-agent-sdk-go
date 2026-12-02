@@ -104,17 +104,29 @@ func TestClient_CancelBeforeAcknowledgementInterruptsOwnedTurn(t *testing.T) {
 	if startErr != nil {
 		t.Fatal(startErr)
 	}
-	peer.push(notify("turn/completed", map[string]string{"threadId": "S", "turnId": "sibling", "status": "completed"}))
-	if _, ok := awaitExecutionTest(t, ctx, siblingEvents).(*types.TurnCompleted); !ok {
-		t.Fatal("sibling did not complete during cancellation reconciliation")
-	}
-
+	// The operation stream can deliver its terminal before the dispatcher
+	// publishes it to the client-wide stream. Subscribe first and match both
+	// deliveries so the sibling terminal cannot satisfy the idle barrier.
 	ordered, err := c.SubscribeThreadEvents(ctx, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
+	peer.push(notify("turn/completed", map[string]string{"threadId": "S", "turnId": "sibling", "status": "completed"}))
+	if _, ok := awaitExecutionTest(t, ctx, siblingEvents).(*types.TurnCompleted); !ok {
+		t.Fatal("sibling did not complete during cancellation reconciliation")
+	}
+	siblingEnvelope := awaitExecutionTest(t, ctx, ordered)
+	siblingTerminal, ok := siblingEnvelope.Event.(*types.TurnCompleted)
+	if siblingEnvelope.Err != nil || siblingEnvelope.ThreadID != "S" || !ok || siblingTerminal.TurnID != "sibling" {
+		t.Fatalf("unexpected client-wide sibling terminal: %#v", siblingEnvelope)
+	}
+
 	peer.push(json.RawMessage(`{"method":"thread/status/changed","params":{"threadId":"T","status":{"type":"idle"}}}`))
-	awaitExecutionTest(t, ctx, ordered)
+	idleEnvelope := awaitExecutionTest(t, ctx, ordered)
+	idle, ok := idleEnvelope.Event.(*types.ThreadStatusChanged)
+	if idleEnvelope.Err != nil || idleEnvelope.ThreadID != "T" || !ok || string(idle.Status) != `{"type":"idle"}` {
+		t.Fatalf("unexpected idle barrier event: %#v", idleEnvelope)
+	}
 	if _, runErr := duplicate.Run(ctx, "unconfirmed work", nil); !errors.Is(runErr, ErrThreadExecutionUnconfirmed) {
 		t.Fatalf("admission after interrupt acknowledgement without terminal: %v", runErr)
 	}
@@ -126,7 +138,11 @@ func TestClient_CancelBeforeAcknowledgementInterruptsOwnedTurn(t *testing.T) {
 		t.Fatalf("idle resume incorrectly cleared a canceled SDK operation: %v", startErr)
 	}
 	peer.push(notify("turn/completed", map[string]string{"threadId": "T", "turnId": "U", "status": "interrupted"}))
-	awaitExecutionTest(t, ctx, ordered)
+	oldEnvelope := awaitExecutionTest(t, ctx, ordered)
+	oldTerminal, ok := oldEnvelope.Event.(*types.TurnCompleted)
+	if oldEnvelope.Err != nil || oldEnvelope.ThreadID != "T" || !ok || oldTerminal.TurnID != "U" {
+		t.Fatalf("unexpected old terminal barrier event: %#v", oldEnvelope)
+	}
 	next, err := duplicate.RunStreamed(ctx, "after the old terminal", nil)
 	if err != nil {
 		t.Fatal(err)

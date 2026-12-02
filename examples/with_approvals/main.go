@@ -1,8 +1,7 @@
 // with_approvals demonstrates handling server-initiated approval requests.
 //
-// The approval policy "untrusted" means codex asks before every state-
-// mutating command. The callback auto-approves `ls` and friends, denies
-// anything else.
+// The callback shows how to distinguish command approval contexts and
+// deny requests when the example has no reviewer to authorize the action.
 //
 // Run: go run ./examples/with_approvals
 package main
@@ -12,22 +11,11 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"strings"
 	"time"
 
 	codex "github.com/hishamkaram/codex-agent-sdk-go"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
-
-// safeCommand reports whether cmd is in the read-only allowlist.
-func safeCommand(cmd string) bool {
-	for _, safe := range []string{"ls", "pwd", "cat ", "head ", "tail ", "grep ", "find ", "wc "} {
-		if strings.HasPrefix(cmd, safe) || cmd == strings.TrimSpace(safe) {
-			return true
-		}
-	}
-	return false
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -39,25 +27,36 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	cwd, _ := os.Getwd()
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("resolve working directory: %w", err)
+	}
 	opts := types.NewCodexOptions().
 		WithCwd(cwd).
 		WithSandbox(types.SandboxWorkspaceWrite).
 		WithApprovalPolicy(types.ApprovalUntrusted).
-		WithApprovalCallback(func(ctx context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+		WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
 			switch r := req.(type) {
 			case *types.CommandExecutionApprovalRequest:
-				if safeCommand(r.Command) {
-					fmt.Fprintf(os.Stderr, "[auto-approve] %s\n", r.Command)
-					return types.ApprovalAccept{}
+				switch {
+				case r.NetworkApprovalContext != nil:
+					return types.ApprovalDeny{Reason: "network destination requires separate review"}
+				case r.EnvironmentID != nil:
+					return types.ApprovalDeny{Reason: "provider environment requires explicit review"}
+				case r.Kind == types.CommandApprovalWriteStdin:
+					return types.ApprovalDeny{Reason: "terminal input requires separate review"}
+				case r.Kind == types.CommandApprovalHumanCommand:
+					return types.ApprovalDeny{Reason: "human review is unavailable in this example"}
+				case r.Kind == types.CommandApprovalCommand:
+					return types.ApprovalDeny{Reason: "command requires explicit review"}
+				default:
+					return types.ApprovalDeny{Reason: "unsupported command approval kind"}
 				}
-				fmt.Fprintf(os.Stderr, "[deny] %s\n", r.Command)
-				return types.ApprovalDeny{Reason: "not on allowlist"}
 			case *types.FileChangeApprovalRequest:
-				fmt.Fprintf(os.Stderr, "[deny file %s] %s\n", r.Operation, r.Path)
-				return types.ApprovalDeny{Reason: "read-only mode"}
+				return types.ApprovalDeny{Reason: "file changes require separate review"}
+			default:
+				return types.ApprovalDeny{Reason: "unsupported request type"}
 			}
-			return types.ApprovalDeny{Reason: "unsupported request type"}
 		})
 
 	client, err := codex.NewClient(ctx, opts)
