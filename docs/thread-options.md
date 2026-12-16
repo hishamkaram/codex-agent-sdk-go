@@ -8,6 +8,25 @@ Set thread options on `StartThread` or `ForkThread` to configure one conversatio
 
 `Thread.GitDiff()` uses the snapshot as a directory on the SDK host. See [the local GitDiff requirements](commands.md#diff--threadgitdiff-local-or-clientgitdifftoremote-wire).
 
+## Delegating a turn
+
+Use the parent turn's provider ID and its observed root when running work
+on a separate worker thread. This example assumes a completed `parent` with
+a known ID and a fresh `worker` thread.
+
+```go
+opts := &types.RunOptions{ParentTurnID: &parent.ID}
+if parent.RootTurnID != "" {
+    opts.RootTurnID = &parent.RootTurnID
+}
+child, err := worker.Run(ctx, "Review the plan", opts)
+```
+
+`Run` and `RunStreamed` send each non-nil ID unchanged for that request.
+Use nonblank UTF-8 strings. Omit both for direct input. A peer may ignore
+these options. See [delegated turn attribution](wire-protocol.md#delegated-turn-attribution)
+for confirmation, steering and compatibility.
+
 ## Web search and reasoning
 
 Use `WithWebSearchMode` and `WithReasoningEffort` for client defaults. Both `ThreadOptions` and `ResumeOptions` can supply a different value. Use a fresh app-server connection for a persisted thread when applying resume overrides. Codex 0.171.0 can rejoin an already loaded thread and keep its existing settings. If the resume reply reports a different reasoning effort, the SDK returns `*types.ThreadResumeSettingsMismatchError`. The reply has no web-search readback. For an SDK-specified reasoning effort, the SDK reads the thread's model before resuming and supplies that model in the request. If the peer cannot report a model, the SDK returns an error before resuming.

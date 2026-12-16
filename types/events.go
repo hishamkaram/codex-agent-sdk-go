@@ -29,9 +29,10 @@ func (*ThreadStarted) EventMethod() string { return "thread/started" }
 // TurnStarted is emitted after turn/start is accepted and the agent begins
 // working.
 type TurnStarted struct {
-	ThreadID   string `json:"thread_id"`
-	TurnID     string `json:"turn_id"`
-	RootTurnID string `json:"root_turn_id,omitempty"`
+	ThreadID     string `json:"thread_id"`
+	TurnID       string `json:"turn_id"`
+	RootTurnID   string `json:"root_turn_id,omitempty"`   // Empty if unknown.
+	ClientTurnID string `json:"client_turn_id,omitempty"` // Optional correlation metadata.
 }
 
 func (*TurnStarted) isThreadEvent()      {}
@@ -44,6 +45,8 @@ func (*TurnStarted) EventMethod() string { return "turn/started" }
 type TurnCompleted struct {
 	ThreadID     string     `json:"thread_id"`
 	TurnID       string     `json:"turn_id"`
+	RootTurnID   string     `json:"root_turn_id,omitempty"`   // Empty if unknown.
+	ClientTurnID string     `json:"client_turn_id,omitempty"` // Optional correlation metadata.
 	Status       string     `json:"status"`
 	Error        string     `json:"error,omitempty"`
 	Usage        TokenUsage `json:"usage"`

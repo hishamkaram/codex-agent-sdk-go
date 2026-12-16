@@ -110,7 +110,10 @@ func TestBuildTurnStartParams_WithCollaborationMode(t *testing.T) {
 		},
 	}
 
-	got := BuildTurnStartParams("thread-1", input, opts)
+	got, err := BuildTurnStartParams("thread-1", input, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got["threadId"] != "thread-1" {
 		t.Fatalf("threadId = %v", got["threadId"])
 	}
@@ -141,7 +144,11 @@ func TestTurnProgramComposesWithExistingOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire, err := json.Marshal(BuildTurnStartParams("thread", input, opts))
+	params, err := BuildTurnStartParams("thread", input, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,5 +173,48 @@ func TestTurnProgramComposesWithExistingOptions(t *testing.T) {
 	if got.Program != "standard" || got.Effort != "low" || got.OutputSchema.Schema.Type != "object" || got.CollaborationMode.Mode != "plan" || len(got.Input) != 3 ||
 		got.Input[0].Type != "text" || got.Input[1].Type != "skill" || got.Input[2].Type != "localImage" {
 		t.Fatalf("composed turn/start params = %s", wire)
+	}
+}
+
+func TestBuildTurnStartParams_Attribution(t *testing.T) {
+	t.Parallel()
+	parent, root := " parent:12 ", "root/∆"
+	input := []map[string]any{{"type": "text", "text": "review"}}
+	for _, tc := range []struct {
+		name string
+		opts *types.RunOptions
+		want string
+	}{
+		{"nil", nil, `{"input":[{"text":"review","type":"text"}],"threadId":"T"}`},
+		{"unset", &types.RunOptions{}, `{"input":[{"text":"review","type":"text"}],"threadId":"T"}`},
+		{"parent only", &types.RunOptions{ParentTurnID: &parent}, `{"input":[{"text":"review","type":"text"}],"parentTurnId":" parent:12 ","threadId":"T"}`},
+		{"root only", &types.RunOptions{RootTurnID: &root}, `{"input":[{"text":"review","type":"text"}],"rootTurnId":"root/∆","threadId":"T"}`},
+		{"both", &types.RunOptions{ParentTurnID: &parent, RootTurnID: &root}, `{"input":[{"text":"review","type":"text"}],"parentTurnId":" parent:12 ","rootTurnId":"root/∆","threadId":"T"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			params, err := BuildTurnStartParams("T", input, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(wire) != tc.want {
+				t.Fatalf("got %s, want %s", wire, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildTurnStartParams_InvalidAttribution(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"", "  \t", "\xff"} {
+		for _, opts := range []*types.RunOptions{{ParentTurnID: &bad}, {RootTurnID: &bad}} {
+			if params, err := BuildTurnStartParams("T", nil, opts); err == nil || params != nil {
+				t.Fatalf("accepted invalid ID %q: %v, %v", bad, params, err)
+			}
+		}
 	}
 }

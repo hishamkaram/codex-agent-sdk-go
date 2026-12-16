@@ -55,6 +55,10 @@ func (t *Thread) runStreamed(ctx context.Context, prompt string, opts *types.Run
 	if err != nil {
 		return nil, nil, err
 	}
+	params, err := threadconfig.BuildTurnStartParams(t.id, input, opts)
+	if err != nil {
+		return nil, nil, err
+	}
 	if t.isClosed() {
 		// Preserve input validation ahead of closure without probing the provider.
 		if opts != nil && opts.CyberAccessProgram != nil {
@@ -69,7 +73,6 @@ func (t *Thread) runStreamed(ctx context.Context, prompt string, opts *types.Run
 			return nil, nil, validationErr
 		}
 	}
-	params := threadconfig.BuildTurnStartParams(t.id, input, opts)
 	op, _, err := t.beginOperation(ctx, threadexec.Turn, true, "turn/start", params)
 	if err != nil {
 		return nil, nil, fmt.Errorf("codex.Thread.RunStreamed: turn/start: %w", err)
@@ -81,6 +84,8 @@ func (t *Thread) runStreamed(ctx context.Context, prompt string, opts *types.Run
 // in order, with convenience fields for final response text and usage.
 type Turn struct {
 	ID             string
+	RootTurnID     string // Root reported on matching completion, empty if unknown.
+	ClientTurnID   string // Optional correlation ID reported on matching completion.
 	ThreadID       string
 	Status         string
 	Items          []types.ThreadItem
@@ -112,6 +117,9 @@ func (t *Thread) Run(ctx context.Context, prompt string, opts *types.RunOptions)
 			}
 		case *types.TurnCompleted:
 			turn.Status = e.Status
+			if turn.ID != "" && e.TurnID == turn.ID {
+				turn.RootTurnID, turn.ClientTurnID = e.RootTurnID, e.ClientTurnID
+			}
 		case *types.TurnFailed:
 			turn.Status = "failed"
 			turnErr = types.NewRPCError(-1, e.Message, nil)

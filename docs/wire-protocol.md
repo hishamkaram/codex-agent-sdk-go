@@ -47,7 +47,7 @@ field names preferred in this order: flat > nested.
 | `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,connectorId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
 | `skills/list` | `{cwds?,forceReload?}` | `{data:[{cwd,skills,errors}]}` | `Client.ListSkills`, `Client.ListSkillsWithOptions` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |
-| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?}` | `{turn:{id,…}}` | `Thread.RunStreamed` |
+| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?,parentTurnId?,rootTurnId?}` | `{turn:{id,…}}` | `Thread.Run`, `Thread.RunStreamed` |
 | `turn/interrupt` | `{threadId,turnId}` | `{}` | `Thread.Interrupt`, `Client.InterruptThreadTurn` |
 | `thread/backgroundTerminals/list` | `{threadId,cursor?,limit}` | `{data:[…],nextCursor?}` | `Client.ListBackgroundTerminals` |
 | `thread/backgroundTerminals/terminate` | `{threadId,processId}` | `{terminated}` | `Client.TerminateBackgroundTerminal` |
@@ -271,6 +271,29 @@ Wire field is `text`. The struct exposes `Text string` with JSON tag
 ```
 
 The Go type is `Content []UserMessagePart` — not a single string.
+
+### Delegated turn attribution
+
+On [Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts),
+`parentTurnId` identifies the turn that delegated the work and `rootTurnId`
+identifies the first turn in that chain. For a fresh turn, omitting the root
+makes the turn its own root. Both fields are ignored when a request adds
+input to an active turn. Older peers may ignore or reject them. The SDK
+propagates errors and never retries a start to recover missing attribution.
+
+`TurnStarted`, `TurnCompleted` and `ThreadHistoryTurn` expose the provider's
+`RootTurnID`. They also expose `ClientTurnID` when present in newer replies
+such as [Codex 0.177.0 Turn](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/schema/typescript/v2/Turn.ts).
+Missing or null IDs are empty strings. The buffered `Turn` copies these values
+from a matching completion. Check `Turn.Events` for start-only evidence.
+Sending a request alone cannot confirm attribution.
+
+These fields are advisory. They grant no authority and provide no
+deduplication. The SDK never links parent and worker cancellation.
+The SDK sends no `clientTurnId`.
+[Turn execution](architecture.md#turn-execution) still requires the actual
+thread and turn IDs. A shared root cannot prove ownership for automatic
+interruption.
 
 ### `turn/completed` nests status inside `turn`
 

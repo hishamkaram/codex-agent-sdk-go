@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
@@ -15,29 +16,42 @@ func parseThreadStarted(raw json.RawMessage) (types.ThreadEvent, error) {
 	return &types.ThreadStarted{ThreadID: threadID}, nil
 }
 
+type turnAttribution struct {
+	RootTurnID   string `json:"rootTurnId"`
+	ClientTurnID string `json:"clientTurnId"`
+}
+
+// Prefer the legacy flat fields when both shapes are present, like resolveIDs.
+func (a turnAttribution) withFallback(nested turnAttribution) turnAttribution {
+	return turnAttribution{
+		RootTurnID:   cmp.Or(a.RootTurnID, nested.RootTurnID),
+		ClientTurnID: cmp.Or(a.ClientTurnID, nested.ClientTurnID),
+	}
+}
+
 func parseTurnStarted(raw json.RawMessage) (types.ThreadEvent, error) {
 	var env struct {
 		identifiersEnvelope
-		RootTurnID string `json:"rootTurnId"`
-		Turn       *struct {
-			ID         string `json:"id"`
-			RootTurnID string `json:"rootTurnId"`
+		turnAttribution
+		Turn *struct {
+			ID string `json:"id"`
+			turnAttribution
 		} `json:"turn"`
 	}
 	if err := unmarshalTo(raw, &env); err != nil {
 		return nil, err
 	}
 	threadID, turnID, _ := env.resolveIDs()
-	rootTurnID := env.RootTurnID
 	if env.Turn != nil {
 		if turnID == "" {
 			turnID = env.Turn.ID
 		}
-		if rootTurnID == "" {
-			rootTurnID = env.Turn.RootTurnID
-		}
+		env.turnAttribution = env.withFallback(env.Turn.turnAttribution)
 	}
-	return &types.TurnStarted{ThreadID: threadID, TurnID: turnID, RootTurnID: rootTurnID}, nil
+	return &types.TurnStarted{
+		ThreadID: threadID, TurnID: turnID,
+		RootTurnID: env.RootTurnID, ClientTurnID: env.ClientTurnID,
+	}, nil
 }
 
 func parseTurnCompleted(raw json.RawMessage) (types.ThreadEvent, error) {
@@ -52,7 +66,9 @@ func parseTurnCompleted(raw json.RawMessage) (types.ThreadEvent, error) {
 	var env struct {
 		ThreadID string `json:"threadId"`
 		TurnID   string `json:"turnId"`
-		Turn     *struct {
+		turnAttribution
+		Turn *struct {
+			turnAttribution
 			ID     string         `json:"id"`
 			Status string         `json:"status"`
 			Error  *terminalError `json:"error,omitempty"`
@@ -74,6 +90,7 @@ func parseTurnCompleted(raw json.RawMessage) (types.ThreadEvent, error) {
 		if turnID == "" {
 			turnID = env.Turn.ID
 		}
+		env.turnAttribution = env.withFallback(env.Turn.turnAttribution)
 		if status == "" {
 			status = env.Turn.Status
 		}
@@ -82,10 +99,12 @@ func parseTurnCompleted(raw json.RawMessage) (types.ThreadEvent, error) {
 		}
 	}
 	ev := &types.TurnCompleted{
-		ThreadID: env.ThreadID,
-		TurnID:   turnID,
-		Status:   status,
-		Error:    errorMessage,
+		ThreadID:     env.ThreadID,
+		TurnID:       turnID,
+		RootTurnID:   env.RootTurnID,
+		ClientTurnID: env.ClientTurnID,
+		Status:       status,
+		Error:        errorMessage,
 	}
 	if env.Usage != nil {
 		ev.Usage = *env.Usage
