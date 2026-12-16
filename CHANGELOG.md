@@ -23,6 +23,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 - Preserve provider terminal failure text on `TurnCompleted.Error`.
 
 ### Fixed
+- Preserve blocking status and legacy timing for structured questions.
+  Keep private question payloads out of parse errors.
 - Keep rollback working on peers that replace the count-based RPC with
   paginated thread history and a revert boundary. Rollback waits for
   same-client work and rejects approval callback reentry.

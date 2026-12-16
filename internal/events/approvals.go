@@ -41,11 +41,11 @@ func ParseApprovalRequest(method string, params json.RawMessage) (types.Approval
 		}
 		return &r, nil
 	case "item/tool/requestUserInput":
-		var r types.ToolRequestUserInputRequest
-		if err := json.Unmarshal(params, &r); err != nil {
-			return nil, wrapParseErr(method, params, err)
+		r, err := parseUserInputRequest(params)
+		if err != nil {
+			return nil, wrapParseErr(method, nil, err)
 		}
-		return &r, nil
+		return r, nil
 	default:
 		cp := make(json.RawMessage, len(params))
 		copy(cp, params)
@@ -70,6 +70,33 @@ func parseCommandApproval(params json.RawMessage) (*types.CommandExecutionApprov
 	r.Kind = *wire.Kind
 	snapshot := json.RawMessage(bytes.Clone(params))
 	r.RawParams = &snapshot
+	return r, nil
+}
+
+func parseUserInputRequest(params json.RawMessage) (*types.ToolRequestUserInputRequest, error) {
+	// Older peers omit isBlocking. A JSON null is not a boolean.
+	var wire *struct {
+		types.ToolRequestUserInputRequest
+		IsBlocking json.RawMessage `json:"isBlocking"`
+	}
+	if err := json.Unmarshal(params, &wire); err != nil {
+		// Decoder errors can quote input values. Keep only the field name.
+		var fieldErr *json.UnmarshalTypeError
+		if errors.As(err, &fieldErr) && fieldErr.Field != "" {
+			return nil, fmt.Errorf("invalid value for %s", fieldErr.Field)
+		}
+		return nil, errors.New("invalid user input request")
+	}
+	if wire == nil {
+		return nil, errors.New("user input request must be an object")
+	}
+	r := &wire.ToolRequestUserInputRequest
+	if wire.IsBlocking != nil {
+		if err := json.Unmarshal(wire.IsBlocking, &r.IsBlocking); err != nil || r.IsBlocking == nil {
+			return nil, errors.New("isBlocking must be a boolean")
+		}
+	}
+	r.RawParams = bytes.Clone(params)
 	return r, nil
 }
 

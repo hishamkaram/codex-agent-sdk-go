@@ -255,6 +255,16 @@ type ToolRequestUserInputRequest struct {
 	Questions []ToolRequestUserInputQuestion `json:"questions"`
 	ThreadID  string                         `json:"threadId"`
 	TurnID    string                         `json:"turnId"`
+	// IsBlocking reports whether Codex considers this question blocking.
+	// Nil means an older peer omitted the flag. It grants no permissions.
+	IsBlocking *bool `json:"isBlocking,omitempty"`
+	// AutoResolutionMS preserves the provider's deprecated timing in
+	// milliseconds. Nil means absent or null. Use IsBlocking for presentation.
+	// The SDK does not schedule an automatic reply.
+	AutoResolutionMS *uint64 `json:"autoResolutionMs,omitempty"`
+	// RawParams keeps the original request, including future fields and
+	// explicit null timing. It may contain secret questions. Do not log it.
+	RawParams json.RawMessage `json:"-"`
 }
 
 func (*ToolRequestUserInputRequest) isApprovalRequest() {}

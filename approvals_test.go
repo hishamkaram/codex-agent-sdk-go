@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	sdklog "github.com/hishamkaram/codex-agent-sdk-go/internal/log"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestClient_ApprovalBackpressureClosesUndeliverableReply(t *testing.T) {
@@ -141,6 +144,61 @@ func TestClient_ApprovalCallback_MethodSpecificReplies(t *testing.T) {
 
 	server.push(json.RawMessage(`{"id":"mcp-form","method":"mcpServer/elicitation/request","params":{"threadId":"T","turnId":null,"serverName":"forms","environmentId":"remote","mode":"form","message":"Choose format","requestedSchema":{"type":"object","properties":{"selected":{"type":"string"},"includeDetails":{"type":"boolean"}}},"server_name":42,"prompt":{}}}`))
 	assertApprovalReply(t, server, `"mcp-form"`, `{"action":"accept","content":{"selected":"brief","includeDetails":false},"_meta":{"source":"test"}}`)
+}
+
+func TestClient_ApprovalCallback_UserInputMetadata(t *testing.T) {
+	t.Parallel()
+	core, logs := observer.New(zap.DebugLevel)
+	opts := types.NewCodexOptions().WithLogger(zap.New(core)).WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+		r, ok := req.(*types.ToolRequestUserInputRequest)
+		if !ok || r.IsBlocking == nil || len(r.Questions) != 1 || r.ThreadID != "T" || r.TurnID != "U" {
+			t.Error("unexpected structured question")
+			return types.ApprovalDeny{}
+		}
+		q := r.Questions[0]
+		var answer string
+		switch {
+		case r.ItemID == "first" && !*r.IsBlocking && r.AutoResolutionMS == nil && q.IsSecret:
+			answer = "private-answer"
+		case r.ItemID == "second" && *r.IsBlocking && r.AutoResolutionMS != nil && *r.AutoResolutionMS == 1500:
+			answer = "Proceed"
+		default:
+			t.Error("incorrect question metadata")
+			return types.ApprovalDeny{}
+		}
+		return types.ToolRequestUserInputResponse{Answers: map[string]types.ToolRequestUserInputAnswer{
+			q.ID: {Answers: []string{answer}},
+		}}
+	})
+	_, server := setupMockClient(t, opts, nil)
+
+	server.push(json.RawMessage(`{"id":-9007199254740993,"method":"item/tool/requestUserInput","params":{"threadId":"T","turnId":"U","itemId":"first","questions":[{"id":"reference","header":"Plan","question":"private-prompt","isSecret":true,"options":null}],"isBlocking":false,"autoResolutionMs":null}}`))
+	assertApprovalReply(t, server, "-9007199254740993", `{"answers":{"reference":{"answers":["private-answer"]}}}`)
+	server.push(json.RawMessage(`{"id":"plan","method":"item/tool/requestUserInput","params":{"threadId":"T","turnId":"U","itemId":"second","questions":[{"id":"next","header":"Plan","question":"Proceed?"}],"isBlocking":true,"autoResolutionMs":1500}}`))
+	assertApprovalReply(t, server, `"plan"`, `{"answers":{"next":{"answers":["Proceed"]}}}`)
+
+	server.push(json.RawMessage(`{"id":"bad","method":"item/tool/requestUserInput","params":{"threadId":"T","turnId":"U","itemId":"invalid","questions":[{"id":"q","header":"Plan","question":"private-prompt","isSecret":true}],"isBlocking":null}}`))
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	raw := awaitExecutionTest(t, ctx, server.approvalReplies)
+	var failure struct {
+		ID    string            `json:"id"`
+		Error *jsonrpc.RPCError `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &failure); err != nil {
+		t.Fatal(err)
+	}
+	if failure.ID != "bad" || failure.Error == nil || failure.Error.Code != -32000 || strings.Contains(string(raw), "private-") {
+		t.Error("expected a redacted parse failure on the original request ID")
+	}
+	if logs.FilterLevelExact(zap.WarnLevel).Len() == 0 {
+		t.Fatal("missing parse failure diagnostic")
+	}
+	for _, entry := range logs.All() {
+		if strings.Contains(entry.Message, "private-") || strings.Contains(fmt.Sprint(entry.ContextMap()), "private-") {
+			t.Error("diagnostic exposed private question or answer data")
+		}
+	}
 }
 
 func TestClient_ApprovalCallback_CommandContextAndReplyIDs(t *testing.T) {

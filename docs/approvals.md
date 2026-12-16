@@ -87,6 +87,23 @@ is unstable and whether the CLI honors it depends on the CLI implementation;
 do not treat it as a guarantee that access was granted. Invalid cached patch
 context is still denied even when a root is supplied.
 
+### Structured questions
+
+For `ToolRequestUserInputRequest`, check `IsBlocking` before presenting a
+question. If the pointer is nil, the provider omitted the flag and its
+blocking behavior is unknown. A true value can prompt an immediate dialog.
+A false value can display the question alongside ongoing work. In either
+case, return a `ToolRequestUserInputResponse` keyed by the original question
+IDs. The flag grants no permission and does not tell you whether a turn has
+advanced or stopped.
+
+The deprecated `AutoResolutionMS` field preserves a provider value of zero.
+It is nil for null or absent timing. Use `RawParams` to distinguish those
+cases if needed. The SDK never infers blocking from timing, starts a timer,
+or changes callback scheduling based on these fields. Keep questions,
+answers and raw parameters out of logs, especially for `IsSecret` prompts.
+Marshaling the request omits `RawParams` but still includes the questions.
+
 ## Decision taxonomy
 
 Return exactly one of:
