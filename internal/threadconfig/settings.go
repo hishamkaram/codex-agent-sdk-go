@@ -12,6 +12,7 @@ import (
 type Settings struct {
 	Cwd               string
 	ApprovalsReviewer types.ApprovalsReviewer
+	ServiceTier       types.ServiceTier
 }
 
 func (s Settings) params() (map[string]any, error) {
@@ -26,33 +27,42 @@ func (s Settings) params() (map[string]any, error) {
 	default:
 		return nil, errors.New("approvalsReviewer must be user, auto_review, guardian_subagent or empty")
 	}
+	if err := setServiceTier(params, "serviceTier", s.ServiceTier); err != nil {
+		return nil, err
+	}
 	return params, nil
 }
 
-// readback checks the provider's reported reviewer before registration.
-// Keep the wire spelling on the handle, normalizing aliases only for comparison.
+// readback verifies explicit choices before registration. Keep reported
+// spellings on the handle, normalizing aliases only for comparison.
 func (s Settings) readback(result json.RawMessage, id, cwd string) (Settings, error) {
-	reported := reportedReviewer(result)
-	if s.ApprovalsReviewer != "" && canonicalReviewer(s.ApprovalsReviewer) != canonicalReviewer(reported) {
+	reported := reportedSettings(result)
+	if s.ApprovalsReviewer != "" && canonicalReviewer(s.ApprovalsReviewer) != canonicalReviewer(reported.ApprovalsReviewer) {
 		return Settings{}, &types.ThreadReviewerMismatchError{
-			ThreadID: id, Requested: s.ApprovalsReviewer, Reported: reported,
+			ThreadID: id, Requested: s.ApprovalsReviewer, Reported: reported.ApprovalsReviewer,
 		}
 	}
-	return Settings{Cwd: cwd, ApprovalsReviewer: reported}, nil
+	if !matchesServiceTier(s.ServiceTier, reported.ServiceTier) {
+		return Settings{}, &types.ThreadServiceTierMismatchError{
+			ThreadID: id, Requested: s.ServiceTier, Reported: reported.ServiceTier,
+		}
+	}
+	reported.Cwd = cwd
+	return reported, nil
 }
 
-// Struct tags also match case-insensitively. Only the exact wire key is
-// evidence, even if another field differs from it solely in case.
-func reportedReviewer(result json.RawMessage) types.ApprovalsReviewer {
+// Struct tags also match case-insensitively. Only exact wire keys are
+// evidence, even if another field differs solely in case.
+func reportedSettings(result json.RawMessage) Settings {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(result, &fields); err != nil {
-		return ""
+		return Settings{}
 	}
 	var reviewer types.ApprovalsReviewer
 	if err := json.Unmarshal(fields["approvalsReviewer"], &reviewer); err != nil {
-		return ""
+		reviewer = ""
 	}
-	return reviewer
+	return Settings{ApprovalsReviewer: reviewer, ServiceTier: reportedServiceTier(fields["serviceTier"])}
 }
 
 func canonicalReviewer(value types.ApprovalsReviewer) types.ApprovalsReviewer {

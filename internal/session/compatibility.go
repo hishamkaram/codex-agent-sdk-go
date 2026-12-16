@@ -12,6 +12,7 @@ var (
 	scopedHookTrustMinVersion     = transport.SemVer{Major: 0, Minor: 171, Patch: 0}
 	canonicalHooksMinVersion      = transport.SemVer{Major: 0, Minor: 144, Patch: 0}
 	approvalOnFailureEndVersion   = transport.SemVer{Major: 0, Minor: 143, Patch: 0}
+	serviceTierForTurnMinVersion  = transport.SemVer{Major: 0, Minor: 151, Patch: 0}
 	mcpStartupReadinessMinVersion = transport.SemVer{Major: 0, Minor: 158, Patch: 0}
 )
 
@@ -91,6 +92,16 @@ func (s *Session) ValidateMCPStartupReadiness(readiness types.MCPStartupReadines
 		return nil
 	}
 	return validateMCPStartupReadinessCompatibility(readiness, state.version, state.known)
+}
+
+// ValidateServiceTierForTurn rejects a one-turn override on known older
+// peers that can silently ignore the field. Persistent tiers predate it.
+func (s *Session) ValidateServiceTierForTurn() error {
+	state := s.cliCompatibility.Load()
+	if state == nil || !state.known || state.version.AtLeast(serviceTierForTurnMinVersion) {
+		return nil
+	}
+	return &types.UnsupportedTurnServiceTierError{CLIVersion: state.version.String()}
 }
 
 func (s *Session) needsScopedHookTrust() bool {

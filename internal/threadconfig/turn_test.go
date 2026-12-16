@@ -218,3 +218,16 @@ func TestBuildTurnStartParams_InvalidAttribution(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildTurnStartParamsInheritServiceTier(t *testing.T) {
+	t.Parallel()
+	params, err := BuildTurnStartParams("T", []map[string]any{}, &types.RunOptions{
+		ServiceTier:        types.ServiceTierID("future"),
+		ServiceTierForTurn: types.NullServiceTier(),
+		ReasoningEffort:    "low",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertThreadConfigJSON(t, params, `{"threadId":"T","input":[],"serviceTier":"future","serviceTierForTurn":null,"effort":"low"}`)
+}

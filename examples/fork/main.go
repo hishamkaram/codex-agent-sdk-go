@@ -41,7 +41,9 @@ func run() error {
 		}
 	}()
 
-	original, err := client.StartThread(ctx, nil)
+	// Select standard speed explicitly for each new thread.
+	opts := &types.ThreadOptions{ServiceTier: types.ServiceTierID("default")}
+	original, err := client.StartThread(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -49,11 +51,14 @@ func run() error {
 		return runErr
 	}
 
-	branch, fork, err := client.ForkThread(ctx, original.ID(), nil)
+	branch, fork, err := client.ForkThread(ctx, original.ID(), opts)
 	if err != nil {
 		return fmt.Errorf("fork thread: %w", err)
 	}
 	fmt.Printf("forked %s → %s\n", fork.SourceThreadID, fork.NewThreadID)
+
+	// This is the fork reply's snapshot, independent of later turn overrides.
+	fmt.Printf("tier at fork: %s\n", branch.ServiceTier().ID())
 
 	turn, err := branch.Run(ctx, "What did I say my favorite color was?", nil)
 	if err != nil {

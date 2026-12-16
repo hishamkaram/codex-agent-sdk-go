@@ -16,7 +16,7 @@ public options, events and errors and imports no SDK internals.
   evidence and runs the callback and denial lanes.
 - [threadexec](../internal/threadexec) owns the canonical thread registry, execution records, and operation lifetimes.
 - [threadconfig](../internal/threadconfig) builds thread and turn requests and
-  checks workspace policy and reviewer routing in thread replies.
+  checks workspace policy, reviewer routing and service tiers in thread replies.
 - [commands](../internal/commands) owns provider command payloads, reply decoding,
   and command-specific pagination.
 - [threadhistory](../internal/threadhistory) owns persisted history request and
@@ -112,7 +112,7 @@ affected paths.
   overrides so the server can restore saved workspace-write policy. The
   [policy readback check](../internal/threadconfig/workspace_write.go) verifies requested workspace
   options. For all three methods, the [settings check](../internal/threadconfig/settings.go)
-  verifies explicit reviewer choices and projects the handle snapshot before
+  verifies explicit reviewer and tier choices and projects the snapshot before
   registration. A rejected resume still reconciles observed activity with
   the execution registry. Fork identifies the parent
   with `threadId` and registers the child under its own ID. See

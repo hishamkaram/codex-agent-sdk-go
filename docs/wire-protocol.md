@@ -35,12 +35,12 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.StartThread` |
-| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer}` | `Client.ResumeThread` |
+| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.StartThread` |
+| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
 | `thread/list` | `{limit?,cursor?,…}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreads`, `Client.ListThreadsPage` |
 | `thread/read` | `{threadId,includeTurns?}` | `{thread}` | `Client.ReadThread`, `Client.GetThreadMessages` |
 | `thread/turns/list` | `{threadId,cursor?,limit?,sortDirection?,itemsView?}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreadTurnsPage` |
-| `thread/fork` | `{threadId,…,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.ForkThread` |
+| `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
@@ -50,7 +50,7 @@ field names preferred in this order: flat > nested.
 | `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,connectorId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
 | `skills/list` | `{cwds?,forceReload?}` | `{data:[{cwd,skills,errors}]}` | `Client.ListSkills`, `Client.ListSkillsWithOptions` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |
-| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?,parentTurnId?,rootTurnId?}` | `{turn:{id,…}}` | `Thread.Run`, `Thread.RunStreamed` |
+| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?,serviceTier?,serviceTierForTurn?,parentTurnId?,rootTurnId?}` | `{turn:{id,…}}` | `Thread.Run`, `Thread.RunStreamed` |
 | `turn/interrupt` | `{threadId,turnId}` | `{}` | `Thread.Interrupt`, `Client.InterruptThreadTurn` |
 | `thread/backgroundTerminals/list` | `{threadId,cursor?,limit}` | `{data:[…],nextCursor?}` | `Client.ListBackgroundTerminals` |
 | `thread/backgroundTerminals/terminate` | `{threadId,processId}` | `{terminated}` | `Client.TerminateBackgroundTerminal` |
@@ -325,6 +325,20 @@ Wire field is `text`. The struct exposes `Text string` with JSON tag
 ```
 
 The Go type is `Content []UserMessagePart` — not a single string.
+
+### Service tier selection
+
+The optional top-level `serviceTier` preserves omission, null and string
+values across start, fork, resume and turn requests. Lifecycle replies
+carry a nullable `serviceTier`. [Codex 0.177.3](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/core/src/config/mod.rs#L4477-L4492)
+normalizes an explicit reset to `"default"` and recognizes the
+[Fast alias](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/protocol/src/config_types.rs#L545-L565).
+
+`serviceTierForTurn` is absent in [0.150.1](https://github.com/openai/codex/blob/rust-v0.150.1/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts)
+and present in [0.151.0](https://github.com/openai/codex/blob/rust-v0.151.0/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts).
+The [0.177.3 processor](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/app-server/src/request_processors/turn_processor.rs#L783-L819)
+passes it separately when starting a new turn. See [service tiers](thread-options.md#service-tiers)
+for scope, precedence and compatibility.
 
 ### Delegated turn attribution
 

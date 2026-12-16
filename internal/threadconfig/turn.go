@@ -24,6 +24,12 @@ func BuildTurnStartParams(threadID string, input []map[string]any, opts *types.R
 	if err := setTurnID(params, "rootTurnId", opts.RootTurnID); err != nil {
 		return nil, err
 	}
+	if err := setServiceTier(params, "serviceTier", opts.ServiceTier); err != nil {
+		return nil, err
+	}
+	if err := setServiceTier(params, "serviceTierForTurn", opts.ServiceTierForTurn); err != nil {
+		return nil, err
+	}
 	if opts.OutputSchema != nil {
 		params["outputSchema"] = opts.OutputSchema
 	}

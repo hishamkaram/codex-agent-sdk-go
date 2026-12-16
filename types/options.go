@@ -389,6 +389,10 @@ const (
 
 // ThreadOptions overrides per-thread defaults for StartThread and ForkThread.
 type ThreadOptions struct {
+	// ServiceTier selects a persistent tier on start or fork. Omit it to
+	// leave selection to the provider.
+	ServiceTier ServiceTier
+
 	Model          string
 	Cwd            string
 	Sandbox        SandboxMode
@@ -425,6 +429,9 @@ type ThreadOptions struct {
 // has not been loaded. Codex may retain the settings of a thread it rejoins.
 // Omitted options use the configured SDK defaults or saved server settings.
 type ResumeOptions struct {
+	// ServiceTier overrides the saved tier. Omit it to preserve server settings.
+	ServiceTier ServiceTier
+
 	// ApprovalsReviewer explicitly overrides the reviewer on resume.
 	// Empty leaves the saved settings to the provider.
 	ApprovalsReviewer ApprovalsReviewer
@@ -436,6 +443,13 @@ type ResumeOptions struct {
 // RunOptions overrides per-turn knobs when calling Thread.Run or
 // Thread.RunStreamed.
 type RunOptions struct {
+	// ServiceTier requests a tier for this and subsequent turns.
+	ServiceTier ServiceTier
+
+	// ServiceTierForTurn overrides the tier for a new turn only. It does
+	// not change a turn being steered or the persistent ServiceTier.
+	ServiceTierForTurn ServiceTier
+
 	// ParentTurnID identifies the turn that delegated this work. Leave nil
 	// for direct user input. Use nonblank UTF-8 IDs exactly as supplied.
 	ParentTurnID *string

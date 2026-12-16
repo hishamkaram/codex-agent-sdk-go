@@ -27,6 +27,58 @@ Use nonblank UTF-8 strings. Omit both for direct input. A peer may ignore
 these options. See [delegated turn attribution](wire-protocol.md#delegated-turn-attribution)
 for confirmation, steering and compatibility.
 
+## Service tiers
+
+`ThreadOptions.ServiceTier` applies to start and fork.
+`ResumeOptions.ServiceTier` overrides the saved choice. For both `Run`
+and `RunStreamed`, `RunOptions.ServiceTier` changes the persistent selection
+and `RunOptions.ServiceTierForTurn` applies only to a newly started turn.
+
+| Go value | Persistent selector | One-turn selector |
+| --- | --- | --- |
+| Zero value | Omit the field and leave the choice to Codex | Inherit the thread tier |
+| `types.NullServiceTier()` | Send `null` to clear the override | Send `null` to inherit |
+| `types.ServiceTierID("default")` | Select standard speed | Use standard speed once |
+| `types.ServiceTierID(id)` | Request the provider ID | Request that ID once |
+
+If both fields are present, the one-turn ID takes precedence for a new
+turn. The persistent choice remains for later turns. The one-turn option
+has no effect when steering a running turn. No tier is selected automatically
+by the SDK. A provider can have its own defaults.
+
+```go
+// Use standard speed for just this turn.
+turn, err := thread.Run(ctx, "Summarize the plan", &types.RunOptions{
+    ServiceTierForTurn: types.ServiceTierID("default"),
+})
+```
+
+Use `ListModelsPage` with `ModelListOptions.ModelProvider` to inspect the
+target model's `ServiceTiers`, `DefaultServiceTier` and
+`SupportedReasoningEfforts`. Use a nonblank UTF-8 tier ID. Provider
+catalogs can differ, including an empty tier list. Catalog entries do
+not establish permission, price or billing. The SDK never switches
+providers or models to satisfy a tier request.
+
+`Thread.ServiceTier()` captures a start, fork or resume reply. Check
+`IsSet()` for presence, `IsNull()` for explicit null and `ID()` for the
+reported ID, including unknown future values. A missing or invalid tier
+leaves the snapshot unset. Later turns never update this snapshot. The
+[example](../examples/fork/main.go) reads the fork's own selection.
+
+For an explicit lifecycle request, missing, malformed or conflicting
+evidence returns `*types.ThreadServiceTierMismatchError` before a handle
+is published. Use `errors.As` and its `ThreadID` to inspect the thread.
+The provider may already have created it or retained a loaded thread's
+settings. The SDK accepts a reset reported as null or `"default"` and the
+Codex alias `"fast"` reported as `"priority"`. Other explicit IDs require
+an exact match. No requests are replayed.
+
+A turn reply does not confirm the effective tier. The SDK rejects an
+explicit one-turn selector on a known CLI earlier than 0.151.0 with
+`*types.UnsupportedTurnServiceTierError`. An unknown-version peer gets
+the request and may ignore the option. See the [wire details](wire-protocol.md#service-tier-selection).
+
 ## Approval reviewer
 
 Set `ThreadOptions.ApprovalsReviewer` for start or fork and
