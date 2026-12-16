@@ -80,16 +80,62 @@ func listModelsPage(ctx context.Context, send Send, callerName string, params ty
 	return &result, nil
 }
 
-func ListExperimentalFeatures(ctx context.Context, send Send) ([]types.ExperimentalFeature, error) {
-	resp, err := send(ctx, "ListExperimentalFeatures", "experimentalFeature/list", map[string]any{})
+func ListExperimentalFeatures(ctx context.Context, send Send, paginationError error) ([]types.ExperimentalFeature, error) {
+	return collectInventoryPages("ListExperimentalFeatures", paginationError, func(cursor *string) ([]types.ExperimentalFeature, *string, error) {
+		page, err := listExperimentalFeaturesPage(ctx, send, "ListExperimentalFeatures", types.ExperimentalFeatureListOptions{Cursor: cursor})
+		if err != nil {
+			return nil, nil, err
+		}
+		return page.Data, page.NextCursor, nil
+	})
+}
+
+func ListExperimentalFeaturesPage(ctx context.Context, send Send, opts *types.ExperimentalFeatureListOptions) (*types.ExperimentalFeatureListResult, error) {
+	var params types.ExperimentalFeatureListOptions
+	if opts != nil {
+		params = *opts
+	}
+	page, err := listExperimentalFeaturesPage(ctx, send, "ListExperimentalFeaturesPage", params)
 	if err != nil {
 		return nil, err
 	}
-	var result types.ExperimentalFeatureListResult
-	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("codex.Client.ListExperimentalFeatures: decode response: %w", err)
+	if page.Data == nil {
+		return nil, fmt.Errorf("codex.Client.ListExperimentalFeaturesPage: response data must be a non-null array")
 	}
-	return result.Data, nil
+	return page, nil
+}
+
+func listExperimentalFeaturesPage(ctx context.Context, send Send, callerName string, params types.ExperimentalFeatureListOptions) (*types.ExperimentalFeatureListResult, error) {
+	resp, err := send(ctx, callerName, "experimentalFeature/list", params)
+	if err != nil {
+		return nil, err
+	}
+	// A missing or null enablement value must not look like explicit false.
+	var wire struct {
+		Data []struct {
+			types.ExperimentalFeature
+			Enabled        *bool `json:"enabled"`
+			DefaultEnabled *bool `json:"defaultEnabled"`
+		} `json:"data"`
+		NextCursor *string `json:"nextCursor"`
+	}
+	if err := json.Unmarshal(resp, &wire); err != nil {
+		return nil, fmt.Errorf("codex.Client.%s: decode response: %w", callerName, err)
+	}
+	result := &types.ExperimentalFeatureListResult{NextCursor: wire.NextCursor}
+	if wire.Data == nil {
+		return result, nil
+	}
+	result.Data = make([]types.ExperimentalFeature, len(wire.Data))
+	for i, row := range wire.Data {
+		if row.Name == "" || row.Stage == "" || row.Enabled == nil || row.DefaultEnabled == nil {
+			return nil, fmt.Errorf("codex.Client.%s: incomplete feature at data[%d]", callerName, i)
+		}
+		result.Data[i] = row.ExperimentalFeature
+		result.Data[i].Enabled = *row.Enabled
+		result.Data[i].DefaultEnabled = *row.DefaultEnabled
+	}
+	return result, nil
 }
 
 func ListMCPServerStatus(ctx context.Context, send Send) (*types.MCPServerStatusListResult, error) {
