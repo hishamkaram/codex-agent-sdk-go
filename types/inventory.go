@@ -57,6 +57,23 @@ type MCPServerStatus struct {
 	// EnvironmentID identifies the environment of this registration. Nil
 	// denotes a thread-wide registration or an older server that omitted it.
 	EnvironmentID *string `json:"environmentId,omitempty"`
+	// PluginID is the provider-reported plugin association, if any.
+	PluginID *string `json:"pluginId,omitempty"`
+	// HTTPOrigin is the reported origin without credentials, path, query or
+	// fragment. It is descriptive metadata, never an authentication identity.
+	HTTPOrigin *string `json:"httpOrigin,omitempty"`
+	// HTTPURL is the optional full endpoint, including potentially sensitive
+	// path and query data. Read it explicitly and do not log it.
+	HTTPURL *string `json:"-"`
+	// ServerInfo holds the initialized server's presentation metadata.
+	// For all three raw fields, nil means omitted and JSON null means unavailable.
+	// The row owns these bytes and excludes them and HTTPURL from JSON output.
+	ServerInfo json.RawMessage `json:"-"`
+	// ServerCapabilities preserves the initialized server's advertised capabilities,
+	// including extensions. An empty object is distinct from unavailable metadata.
+	ServerCapabilities json.RawMessage `json:"-"`
+	// ToolListMeta is opaque _meta from the first page of the corresponding catalog.
+	ToolListMeta json.RawMessage `json:"-"`
 	// AuthStatus describes how the SDK is authenticating to the
 	// server. Observed: "bearerToken", "oauth", "none".
 	AuthStatus string `json:"authStatus,omitempty"`
@@ -75,6 +92,28 @@ type MCPServerStatus struct {
 	Resources []json.RawMessage `json:"resources,omitempty"`
 	// ResourceTemplates is the list of MCP resource templates.
 	ResourceTemplates []json.RawMessage `json:"resourceTemplates,omitempty"`
+}
+
+// UnmarshalJSON captures the full endpoint and opaque metadata on input only.
+// Decode a fresh registration so reused rows never retain another server's data.
+func (s *MCPServerStatus) UnmarshalJSON(data []byte) error {
+	type fields MCPServerStatus
+	var wire struct {
+		fields
+		HTTPURL            *string         `json:"httpUrl"`
+		ServerInfo         json.RawMessage `json:"serverInfo"`
+		ServerCapabilities json.RawMessage `json:"serverCapabilities"`
+		ToolListMeta       json.RawMessage `json:"toolListMeta"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode MCP server status: %w", err)
+	}
+	*s = MCPServerStatus(wire.fields)
+	s.HTTPURL = wire.HTTPURL
+	s.ServerInfo = wire.ServerInfo
+	s.ServerCapabilities = wire.ServerCapabilities
+	s.ToolListMeta = wire.ToolListMeta
+	return nil
 }
 
 // AppListOptions selects one page of app/list. Nil options use provider

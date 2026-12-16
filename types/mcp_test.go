@@ -138,3 +138,25 @@ func TestMCPServerStatusDecodesRuntimeStatusAndToolsError(t *testing.T) {
 		t.Fatalf("future RuntimeStatus = %v, want %q", future.RuntimeStatus, "warmingUp")
 	}
 }
+
+func TestMCPServerStatusOwnsMetadata(t *testing.T) {
+	t.Parallel()
+
+	raw := []byte(`{"name":"stdio","httpUrl":null,"serverInfo":{"name":"fixture","version":"1","future":true},"serverCapabilities":{},"toolListMeta":[false,9007199254740993]}`)
+	var row MCPServerStatus
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if row.HTTPURL != nil || string(row.ServerInfo) != `{"name":"fixture","version":"1","future":true}` ||
+		string(row.ServerCapabilities) != "{}" || string(row.ToolListMeta) != "[false,9007199254740993]" {
+		t.Fatal("lost owned metadata, empty capabilities or opaque catalog value")
+	}
+
+	if err := json.Unmarshal([]byte(`{"name":"legacy"}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.ServerInfo != nil || row.ServerCapabilities != nil || row.ToolListMeta != nil {
+		t.Fatal("old peer inherited another registration's metadata")
+	}
+}

@@ -63,6 +63,14 @@ preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
 decoded as reported. The provider enforces authorization and runtime capability
 checks.
 
+Both `mcpServerStatus/list` detail modes can carry nullable `pluginId`,
+`httpOrigin`, `serverInfo`, `serverCapabilities` and `toolListMeta` in
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/McpServerStatus.ts).
+The origin excludes credentials, path, query and fragment.
+[Codex 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/schema/typescript/v2/McpServerStatus.ts)
+also reports optional `httpUrl`, the full configured HTTP endpoint.
+See [MCP inventory](commands.md) for availability and privacy details.
+
 Thread-scoped web search and reasoning defaults use
 `config.web_search` and `config.model_reasoning_effort`. Start and fork also
 support `config.sandbox_workspace_write.network_access` and

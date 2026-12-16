@@ -214,6 +214,19 @@ rows can share a name while reporting distinct environment IDs. Each
 `RuntimeStatus` and `ToolsError`. A tool catalog can contain cached tools
 while the connection is unavailable. An inventory request can also start
 a dormant server if the provider needs a live connection to answer.
+
+Both MCP list methods also expose optional `PluginID` and `HTTPOrigin`.
+The origin describes the endpoint without authenticating the server.
+`HTTPURL` can include a sensitive path or query. Read it only when exact
+endpoint identification is necessary. Never log it or the raw metadata.
+
+`ServerInfo`, `ServerCapabilities` and `ToolListMeta` are owned JSON bytes.
+An omitted field is nil. JSON `null` means unavailable, while `{}` in
+`ServerCapabilities` means an initialized server advertised an empty set.
+Use the reported capabilities separately from the tool catalog and its
+first-page metadata. The SDK omits these three fields and `HTTPURL` when
+encoding a status as JSON.
+
 `ListModels` returns an error with nil inventory if a page fails, a cursor
 repeats, or the 100-page bound is exceeded.
 

@@ -154,7 +154,7 @@ func setupMockClient(t *testing.T, opts *types.CodexOptions, handleRequest func(
 
 	lr := jsonrpc.NewLineReader(srv.serverIn)
 	lw := jsonrpc.NewLineWriter(srv.clientOut)
-	logger := sdklog.NewLoggerFromZap(nil)
+	logger := sdklog.NewLoggerFromZap(opts.Logger)
 	demux := jsonrpc.NewDemux(lr, lw, logger, jsonrpc.WithOrderedServerMessages())
 	demux.Run(context.Background())
 
