@@ -945,6 +945,9 @@ func generateTurnProgramPeerSchema(dir string, args []string) error {
 		_, err := fmt.Fprintln(os.Stdout, " --out PATH\n --experimental")
 		return err
 	}
+	if len(args) == 2 && args[0] == "--out" {
+		return generateRateLimitsPeerSchema(dir, args[1])
+	}
 	if len(args) != 3 || args[0] != "--experimental" || args[1] != "--out" {
 		return fmt.Errorf("test schema generator requires experimental mode")
 	}
@@ -1033,6 +1036,8 @@ func replyTurnProgramPeer(frame turnProgramPeerRequest, starts int) error {
 		_, err := fmt.Fprintf(os.Stdout, `{"id":%d,"result":{"thread":{"id":"fixture-fork","status":{"type":"idle"}},"model":"fixture-model"}}
 `, id)
 		return err
+	case "account/rateLimits/read":
+		return replyRateLimitsPeer(frame)
 	case "thread/prepareApprovedPlan":
 		return replyApprovedPlanPeer(frame)
 	case "turn/start":

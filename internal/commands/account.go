@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
@@ -20,14 +22,48 @@ func ReadAccount(ctx context.Context, send Send) (*types.AccountReadResult, erro
 	return &result, nil
 }
 
+// RateLimitsReadMethod identifies the request whose scope the Client proves.
+const RateLimitsReadMethod = "account/rateLimits/read"
+
 func ReadRateLimits(ctx context.Context, send Send) (*types.RateLimitsReadResult, error) {
-	resp, err := send(ctx, "ReadRateLimits", "account/rateLimits/read", map[string]any{})
+	return readRateLimits(ctx, send, "ReadRateLimits", "")
+}
+
+// ReadRateLimitsForThread sends only after the connected runtime proves that it
+// honors the provider selector. An invalid or unsupported scope is never omitted.
+func ReadRateLimitsForThread(ctx context.Context, send Send, threadID string, requireScope func(context.Context) error) (*types.RateLimitsReadResult, error) {
+	const caller = "ReadRateLimitsForThread"
+	if ctx == nil {
+		return nil, fmt.Errorf("codex.Client.%s: context is required", caller)
+	}
+	if strings.TrimSpace(threadID) == "" || !utf8.ValidString(threadID) {
+		return nil, fmt.Errorf("codex.Client.%s: threadID must be a nonempty UTF-8 string", caller)
+	}
+	if err := requireScope(ctx); err != nil {
+		return nil, fmt.Errorf("codex.Client.%s: %w", caller, err)
+	}
+	return readRateLimits(ctx, send, caller, threadID)
+}
+
+func readRateLimits(ctx context.Context, send Send, caller, threadID string) (*types.RateLimitsReadResult, error) {
+	params := struct {
+		ThreadID string `json:"threadId,omitempty"`
+	}{ThreadID: threadID}
+	resp, err := send(ctx, caller, RateLimitsReadMethod, params)
 	if err != nil {
 		return nil, err
 	}
 	var result types.RateLimitsReadResult
 	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("codex.Client.ReadRateLimits: decode response: %w", err)
+		return nil, fmt.Errorf("codex.Client.%s: decode response: %w", caller, err)
+	}
+	if result.RateLimits == nil && len(result.RateLimitsByLimitID) == 0 {
+		return nil, fmt.Errorf("codex.Client.%s: decode response: missing rate-limit snapshot", caller)
+	}
+	for _, bucket := range result.RateLimitsByLimitID {
+		if bucket == nil {
+			return nil, fmt.Errorf("codex.Client.%s: decode response: null rate-limit bucket", caller)
+		}
 	}
 	return &result, nil
 }

@@ -225,12 +225,41 @@ ReviewTarget variants:
 - `ReviewTargetCommit("abc123", "optional-label")` — one commit
 - `ReviewTargetCustom("arbitrary reviewer instructions")` — free-form
 
+## Rate limits and spend
+
+`client.ReadRateLimits(ctx)` keeps the empty request for the default provider.
+Use `client.ReadRateLimitsForThread(ctx, thread.ID())` to select the provider
+of a thread loaded on this connection. The result covers the whole account.
+This requires the stable `threadId` field introduced in Codex 0.175.0.
+The SDK checks the running executable's generated schema on first use.
+Use a native CLI on Linux with readable `/proc/<pid>/exe` for that proof.
+An unsupported selector fails with `codex.ErrRuntimeControlsUnsupported`.
+A rejected thread or unavailable provider returns the provider error. Neither
+case retries against the default provider. Both reads leave automatic reserve
+fallback disabled on the request.
+
+Prefer `RateLimitsByLimitID` when present and use `RateLimits` for the
+single-bucket view. A provider can report `IndividualLimit` with both usage
+windows absent. `Used` and `Limit` preserve decimal strings. An omitted unit
+means `credit`, `usd` means dollars, and future unit strings retain their
+original value. When `IndividualLimit.Unlimited()` is true, ignore the
+compatibility percentage of 100.
+
+Only the provider reports `OrdinaryUsageAllowed` and `SpendControlReached`.
+A nil pointer means unknown. Percentages and reset times cannot establish
+permission to spend or recovery. Rolling `account/rateLimits/updated`
+notifications are sparse. Keep known values when an update omits or nulls
+them, or refetch. The SDK does not cache these snapshots. Reset-credit details
+can be absent or capped even when an available count is known. Treat account
+IDs, credit details, banners and each bucket's independent `Raw` bytes as
+private. Keep them out of logs.
+
 ## Inventory / discovery
 
 | Slash command | Typed method | Notes |
 |---|---|---|
 | `/status` — account | `Client.ReadAccount()` | Returns auth type, email (chatgpt), plan tier |
-| `/status` — usage | `Client.ReadRateLimits()` | Dual shape: legacy + `rateLimitsByLimitId` map |
+| `/status` — usage | `Client.ReadRateLimits(ctx)`, `Client.ReadRateLimitsForThread(ctx, threadID)` | Account-wide snapshot for the default or loaded thread’s provider |
 | `/status` — auth | `Client.GetAuthStatus()` | **SECURITY:** AuthToken is a live JWT — don't log |
 | `/mcp` | `Client.ListMCPServerStatus(ctx)` | First page. Tools are keyed by name within each server registration; `RuntimeStatus` and `ToolsError` reflect peer-reported thread-runtime state. |
 | Model picker | `Client.ListModels(ctx)` | Complete inventory in server order, up to 100 pages. |

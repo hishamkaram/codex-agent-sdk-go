@@ -428,8 +428,8 @@ func (t *Thread) PrepareApprovedPlan(ctx context.Context, markdown string, opts 
 	if err := threadexec.ValidateApprovedPlan(markdown, attachment); err != nil {
 		return nil, fmt.Errorf("%s: %w", caller, err)
 	}
-	if err := t.client.requireConnectedSchema(ctx, connectedSchemaFeature{
-		method: prepareApprovedPlanMethod, name: "approved plan preparation", supported: runtimeprobe.SupportsApprovedPlan,
+	if err := t.client.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+		Method: prepareApprovedPlanMethod, Name: "approved plan preparation", Supported: runtimeprobe.SupportsApprovedPlan,
 	}); err != nil {
 		return nil, fmt.Errorf("%s: %w", caller, err)
 	}

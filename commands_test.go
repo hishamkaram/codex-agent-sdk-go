@@ -41,6 +41,7 @@ func TestClientCommands_NotConnected(t *testing.T) {
 		}},
 		{"ReadAccount", func(c *Client) error { _, err := c.ReadAccount(context.Background()); return err }},
 		{"ReadRateLimits", func(c *Client) error { _, err := c.ReadRateLimits(context.Background()); return err }},
+		{"ReadRateLimitsForThread", func(c *Client) error { _, err := c.ReadRateLimitsForThread(context.Background(), "t1"); return err }},
 		{"GetAuthStatus", func(c *Client) error { _, err := c.GetAuthStatus(context.Background()); return err }},
 	}
 	for _, tt := range tests {

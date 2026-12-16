@@ -88,3 +88,38 @@ func TestUploadFeedbackWithMissingClassificationDoesNotWarnOrSend(t *testing.T) 
 		t.Fatalf("receipt = %v, err = %v, want classification validation error", receipt, err)
 	}
 }
+
+func TestReadRateLimitsMalformedResponses(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{
+		`null`,
+		`{"rateLimits":{},"ordinaryUsageAllowed":"false"}`,
+		`{"rateLimits":{"spendControlReached":0}}`,
+		`{"rateLimits":{"individualLimit":{"used":100,"limit":"100","remainingPercent":0,"resetsAt":1}}}`,
+		`{"rateLimits":{"individualLimit":{"used":"0","limit":"100","remainingPercent":100}}}`,
+		`{"rateLimitsByLimitId":{"x":{"individualLimit":{"unit":null,"used":"0","limit":"100","remainingPercent":100,"resetsAt":1}}}}`,
+		`{"rateLimitsByLimitId":{"x":null}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":"private"}}`,
+	} {
+		send := func(context.Context, string, string, any) (json.RawMessage, error) { return json.RawMessage(body), nil }
+		if got, err := ReadRateLimits(t.Context(), send); got != nil || err == nil || !strings.Contains(err.Error(), "decode response") || strings.Contains(err.Error(), "private") {
+			t.Fatalf("malformed rate limits: %v", err)
+		}
+	}
+}
+
+func TestReadRateLimitsForThreadPropagatesCancellation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	send := func(ctx context.Context, _ string, _ string, _ any) (json.RawMessage, error) {
+		calls++
+		cancel()
+		return nil, ctx.Err()
+	}
+	got, err := ReadRateLimitsForThread(ctx, send, "t1", func(context.Context) error { return nil })
+	if got != nil || !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("canceled read error = %v after %d requests", err, calls)
+	}
+}

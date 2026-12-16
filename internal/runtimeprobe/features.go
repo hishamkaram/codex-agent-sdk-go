@@ -354,3 +354,15 @@ func containsAllStrings(values []string, required ...string) bool {
 	}
 	return true
 }
+
+func hasNullableReference(variants []runtimePropertySchema, ref string) bool {
+	if len(variants) != 2 {
+		return false
+	}
+	first, second := variants[0], variants[1]
+	if schemaTypesEqual(first.Type, "null") {
+		first, second = second, first
+	}
+	return first.Ref == ref && len(first.Type) == 0 && len(first.Enum) == 0 &&
+		second.Ref == "" && len(second.Enum) == 0 && schemaTypesEqual(second.Type, "null")
+}

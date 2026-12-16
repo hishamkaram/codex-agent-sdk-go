@@ -9,6 +9,7 @@ import (
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/commands"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/hookbridge"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/runtimeprobe"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -153,6 +154,18 @@ func (c *Client) ReadAccount(ctx context.Context) (*types.AccountReadResult, err
 // Read-only. Maps to the usage portion of slash command /status.
 func (c *Client) ReadRateLimits(ctx context.Context) (*types.RateLimitsReadResult, error) {
 	return commands.ReadRateLimits(ctx, c.sendRaw)
+}
+
+// ReadRateLimitsForThread reads account-wide limits from the provider of a
+// loaded thread. If the connected CLI cannot prove support for threadId,
+// the call fails instead of requesting the default provider's limits.
+func (c *Client) ReadRateLimitsForThread(ctx context.Context, threadID string) (*types.RateLimitsReadResult, error) {
+	return commands.ReadRateLimitsForThread(ctx, c.sendRaw, threadID, func(ctx context.Context) error {
+		return c.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+			Method: commands.RateLimitsReadMethod, Name: "rate-limit threadId", Stable: true,
+			Supported: runtimeprobe.SupportsThreadRateLimits,
+		})
+	})
 }
 
 // GetAuthStatus returns the SDK's view of the auth handshake — the
