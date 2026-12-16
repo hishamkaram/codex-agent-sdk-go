@@ -26,8 +26,9 @@ func (c *Client) ReadConfig(ctx context.Context) (*types.Config, error) {
 	return commands.ReadConfig(ctx, c.sendRaw)
 }
 
-// ReadConfigRequirements returns provider-managed runtime constraints. A nil
-// result means no requirements are configured.
+// ReadConfigRequirements returns a read-only snapshot of provider-managed
+// policy. A nil result means the provider reported no requirements. The
+// snapshot may contain sensitive values. Only the provider enforces policy.
 func (c *Client) ReadConfigRequirements(ctx context.Context) (*types.ConfigRequirements, error) {
 	return commands.ReadConfigRequirements(ctx, c.sendRaw)
 }

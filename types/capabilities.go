@@ -37,13 +37,81 @@ type ConfigRequirementsReadResult struct {
 	Requirements *ConfigRequirements `json:"requirements"`
 }
 
-// ConfigRequirements contains the provider-managed allowlists that affect
-// session startup controls. Nil slices mean the provider did not constrain the
-// corresponding control.
+// ConfigRequirements is a snapshot of provider-managed policy. Nil fields
+// are unreported or null. An empty allowlist is distinct from a nil one.
+// The provider enforces policy, including restrictions outside this snapshot.
 type ConfigRequirements struct {
-	AllowedApprovalPolicies []ApprovalPolicyRequirement `json:"allowedApprovalPolicies"`
-	AllowedSandboxModes     []string                    `json:"allowedSandboxModes"`
-	AllowedWebSearchModes   []WebSearchMode             `json:"allowedWebSearchModes"`
+	AllowedApprovalPolicies   []ApprovalPolicyRequirement `json:"allowedApprovalPolicies"`
+	AllowedSandboxModes       []string                    `json:"allowedSandboxModes"`
+	AllowedWebSearchModes     []WebSearchMode             `json:"allowedWebSearchModes"`
+	AllowManagedHooksOnly     *bool                       `json:"allowManagedHooksOnly,omitempty"`
+	AllowedPermissionProfiles map[string]bool             `json:"allowedPermissionProfiles,omitzero"`
+	DefaultPermissions        *string                     `json:"defaultPermissions,omitempty"`
+	FeatureRequirements       map[string]bool             `json:"featureRequirements,omitzero"`
+
+	// AllowLocal reports the provider's local session policy. Codex defaults
+	// to true when older servers omit the field. The SDK leaves it nil.
+	AllowLocal *bool `json:"allowLocal,omitempty"`
+	// An explicitly empty AllowedModelProviders permits no inference.
+	AllowedModelProviders []string `json:"allowedModelProviders,omitzero"`
+
+	// Raw owns the complete nested requirements object, including nulls and
+	// unknown fields. Treat it as sensitive read-only evidence. Do not log it.
+	Raw map[string]json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON replaces the snapshot only after the entire policy decodes.
+func (r *ConfigRequirements) UnmarshalJSON(data []byte) error {
+	// Use pointers for collection members so malformed nulls cannot silently
+	// become explicit false flags or empty provider IDs.
+	type fields ConfigRequirements
+	var wire struct {
+		fields
+		Profiles  map[string]*bool `json:"allowedPermissionProfiles"`
+		Features  map[string]*bool `json:"featureRequirements"`
+		Providers []*string        `json:"allowedModelProviders"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode config requirements: %w", err)
+	}
+	next := ConfigRequirements(wire.fields)
+	var err error
+	next.AllowedPermissionProfiles, err = requirementFlags("allowedPermissionProfiles", wire.Profiles)
+	if err != nil {
+		return err
+	}
+	next.FeatureRequirements, err = requirementFlags("featureRequirements", wire.Features)
+	if err != nil {
+		return err
+	}
+	if wire.Providers != nil {
+		next.AllowedModelProviders = make([]string, len(wire.Providers))
+		for i, id := range wire.Providers {
+			if id == nil {
+				return fmt.Errorf("decode config requirements: null entry in allowedModelProviders")
+			}
+			next.AllowedModelProviders[i] = *id
+		}
+	}
+	if err := json.Unmarshal(data, &next.Raw); err != nil {
+		return fmt.Errorf("decode raw config requirements: %w", err)
+	}
+	*r = next
+	return nil
+}
+
+func requirementFlags(field string, values map[string]*bool) (map[string]bool, error) {
+	if values == nil {
+		return nil, nil
+	}
+	flags := make(map[string]bool, len(values))
+	for name, value := range values {
+		if value == nil {
+			return nil, fmt.Errorf("decode config requirements: null entry in %s", field)
+		}
+		flags[name] = *value
+	}
+	return flags, nil
 }
 
 // GranularApprovalSettings is Codex's structured granular approval policy.

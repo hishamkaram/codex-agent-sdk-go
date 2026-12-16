@@ -95,6 +95,31 @@ a thread, since a running thread can retain its current policy.
 and optional `OverriddenMetadata`, including the overriding layer and
 effective value. Treat these diagnostics as potentially sensitive.
 
+### Managed policy
+
+`Client.ReadConfigRequirements(ctx)` returns the provider's current
+`*types.ConfigRequirements`, or `nil` when it reports no requirements.
+This read neither installs hooks nor changes runtime settings.
+
+- `AllowManagedHooksOnly`, `AllowedPermissionProfiles`, `DefaultPermissions`,
+  and `FeatureRequirements` describe managed hooks, profiles and features.
+  Check map membership to distinguish a missing flag from explicit `false`.
+- `AllowLocal` stays nil when omitted. Codex defaults to true for older
+  servers. [Codex 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server/README.md#local-codex-policy)
+  rejects new sessions and unloaded resumes when false. Already loaded
+  sessions and saved history reads can remain available.
+- An empty `AllowedModelProviders` slice permits no inference. A nil slice
+  means the provider omitted the field or returned null.
+
+The provider decides what can run. Neither an omitted constraint nor a
+reported profile guarantees access or readiness. Runtime control discovery
+still filters approval and sandbox choices using the existing allowlists.
+
+`Raw` preserves all fields inside `requirements`, including unknown keys
+and explicit nulls. It excludes response metadata such as
+`supportsIndependentSpeedModes`. Treat it as sensitive, read-only evidence.
+Do not log it or replay it as configuration.
+
 ### Persist the sandbox default with `Client.SetSandbox`
 
 ```go
