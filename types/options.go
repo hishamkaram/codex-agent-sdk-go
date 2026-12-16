@@ -400,6 +400,10 @@ type ThreadOptions struct {
 	WebSearchMode   WebSearchMode
 	ReasoningEffort string
 
+	// ApprovalsReviewer requests a reviewer for this start or fork only.
+	// Empty leaves selection to the provider.
+	ApprovalsReviewer ApprovalsReviewer
+
 	// ThreadSource classifies this new conversation. The empty string omits
 	// classification and leaves the server's default in effect.
 	ThreadSource string
@@ -421,14 +425,26 @@ type ThreadOptions struct {
 // has not been loaded. Codex may retain the settings of a thread it rejoins.
 // Omitted options use the configured SDK defaults or saved server settings.
 type ResumeOptions struct {
-	Cwd             string
-	WebSearchMode   WebSearchMode
-	ReasoningEffort string
+	// ApprovalsReviewer explicitly overrides the reviewer on resume.
+	// Empty leaves the saved settings to the provider.
+	ApprovalsReviewer ApprovalsReviewer
+	Cwd               string
+	WebSearchMode     WebSearchMode
+	ReasoningEffort   string
 }
 
 // RunOptions overrides per-turn knobs when calling Thread.Run or
 // Thread.RunStreamed.
 type RunOptions struct {
+	// ParentTurnID identifies the turn that delegated this work. Leave nil
+	// for direct user input. Use nonblank UTF-8 IDs exactly as supplied.
+	ParentTurnID *string
+
+	// RootTurnID is the first turn in the delegation chain. Pass the parent's
+	// observed root when known. A fresh turn defaults to its own root.
+	// Both IDs are advisory and ignored when steering an active turn.
+	RootTurnID *string
+
 	// OutputSchema constrains the model's final response to match a JSON
 	// Schema. Nil means unconstrained text output.
 	OutputSchema *OutputSchema
@@ -560,12 +576,14 @@ type ThreadRecord struct {
 
 // ThreadHistoryTurn is one persisted turn returned by thread/read.
 type ThreadHistoryTurn struct {
-	ID          string
-	Status      string
-	StartedAt   string
-	CompletedAt string
-	Items       []ThreadHistoryItem
-	Raw         json.RawMessage
+	ID           string
+	RootTurnID   string // First turn in the chain, empty if unknown.
+	ClientTurnID string // Optional provider correlation metadata, empty if unknown.
+	Status       string
+	StartedAt    string
+	CompletedAt  string
+	Items        []ThreadHistoryItem
+	Raw          json.RawMessage
 }
 
 // ThreadHistoryItem is a raw persisted item from a thread turn.

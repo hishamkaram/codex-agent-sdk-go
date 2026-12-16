@@ -50,7 +50,7 @@ func buildThreadConfig(opts threadConfigOverrides) map[string]any {
 // before the Client can register the returned thread.
 type CreationRequest struct {
 	Params              map[string]any
-	cwd                 string
+	requested           Settings
 	workspaceWrite      *workspaceWriteSettings
 	WebSearchMode       types.WebSearchMode
 	MCPStartupReadiness types.MCPStartupReadiness
@@ -76,12 +76,13 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		return CreationRequest{}, err
 	}
 
-	params := map[string]any{}
+	requested := Settings{Cwd: cwd, ApprovalsReviewer: opts.ApprovalsReviewer}
+	params, err := requested.params()
+	if err != nil {
+		return CreationRequest{}, err
+	}
 	if model := cmp.Or(opts.Model, defaults.DefaultModel); model != "" {
 		params["model"] = model
-	}
-	if cwd != "" {
-		params["cwd"] = cwd
 	}
 	if sandbox != "" {
 		params["sandbox"] = string(sandbox)
@@ -106,26 +107,30 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		params["config"] = config
 	}
 	if workspaceWrite != nil {
-		cwd, err = expectedThreadCwd(appServerCwd, cwd)
+		requested.Cwd, err = expectedThreadCwd(appServerCwd, cwd)
 		if err != nil {
 			return CreationRequest{}, err
 		}
 	}
 	return CreationRequest{
 		Params:              params,
-		cwd:                 cwd,
+		requested:           requested,
 		workspaceWrite:      workspaceWrite,
 		WebSearchMode:       overrides.webSearchMode,
 		MCPStartupReadiness: firstMCPStartupReadiness(servers),
 	}, nil
 }
 
-// ResponseCwd reads the provider's cwd and verifies any requested workspace policy.
-func (r CreationRequest) ResponseCwd(result json.RawMessage, id string) (string, error) {
+// Readback checks workspace policy and reviewer routing before registration.
+func (r CreationRequest) Readback(result json.RawMessage, id string) (Settings, error) {
 	if r.workspaceWrite == nil {
-		return DecodeResponseCwd(result, r.cwd), nil
+		return r.requested.readback(result, id, DecodeResponseCwd(result, r.requested.Cwd))
 	}
-	return verifyWorkspaceWrite(result, id, r.cwd, r.workspaceWrite)
+	cwd, err := verifyWorkspaceWrite(result, id, r.requested.Cwd, r.workspaceWrite)
+	if err != nil {
+		return Settings{}, err
+	}
+	return r.requested.readback(result, id, cwd)
 }
 
 // DecodeResponseCwd projects the provider's top-level cwd for a thread handle.
@@ -148,34 +153,44 @@ func DecodeResponseCwd(result json.RawMessage, requestedCwd string) string {
 	return cwd
 }
 
-// ResumeOverrides holds the configurable policies supported by thread/resume.
-type ResumeOverrides struct {
+// ResumeRequest retains the settings to verify alongside the wire request.
+type ResumeRequest struct {
+	Params          map[string]any
+	requested       Settings
 	WebSearchMode   types.WebSearchMode
 	ReasoningEffort string
 }
 
-// ResolveResumeOverrides applies the same defaults as thread creation.
-func ResolveResumeOverrides(defaults *types.CodexOptions, opts *types.ResumeOptions) ResumeOverrides {
+// BuildResume leaves saved reviewer routing alone unless explicitly overridden.
+func BuildResume(defaults *types.CodexOptions, threadID string, opts *types.ResumeOptions) (ResumeRequest, error) {
+	if opts == nil {
+		opts = &types.ResumeOptions{}
+	}
+	requested := Settings{Cwd: opts.Cwd, ApprovalsReviewer: opts.ApprovalsReviewer}
+	params, err := requested.params()
+	if err != nil {
+		return ResumeRequest{}, err
+	}
+	params["threadId"] = threadID
 	overrides := (threadConfigOverrides{
 		webSearchMode:   opts.WebSearchMode,
 		reasoningEffort: opts.ReasoningEffort,
 	}).withDefaults(defaults)
-	return ResumeOverrides{WebSearchMode: overrides.webSearchMode, ReasoningEffort: overrides.reasoningEffort}
-}
-
-// Params builds the resume wire request with only supported overrides.
-func (o ResumeOverrides) Params(threadID, cwd string) map[string]any {
-	params := map[string]any{"threadId": threadID}
-	if cwd != "" {
-		params["cwd"] = cwd
-	}
-	if config := buildThreadConfig(threadConfigOverrides{
-		webSearchMode:   o.WebSearchMode,
-		reasoningEffort: o.ReasoningEffort,
-	}); config != nil {
+	if config := buildThreadConfig(overrides); config != nil {
 		params["config"] = config
 	}
-	return params
+	return ResumeRequest{
+		Params: params, requested: requested,
+		WebSearchMode: overrides.webSearchMode, ReasoningEffort: overrides.reasoningEffort,
+	}, nil
+}
+
+// Readback lets the session reconcile rejected resumes before returning an error.
+func (r ResumeRequest) Readback(result json.RawMessage, id string) (Settings, error) {
+	if err := VerifyResumeReasoningEffort(result, id, r.ReasoningEffort); err != nil {
+		return Settings{}, err
+	}
+	return r.requested.readback(result, id, DecodeResponseCwd(result, r.requested.Cwd))
 }
 
 // ValidateWebSearchMode checks an explicit mode against managed requirements.

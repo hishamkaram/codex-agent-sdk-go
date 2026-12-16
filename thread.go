@@ -20,7 +20,8 @@ type Thread struct {
 	// thread/fork. It reflects the CLI-resolved default when callers omit one.
 	model string
 	// cwd is the working directory snapshot published with this handle.
-	cwd string
+	cwd               string
+	approvalsReviewer types.ApprovalsReviewer
 
 	record *threadexec.Record
 }
@@ -38,6 +39,10 @@ func (t *Thread) Model() string { return t.model }
 // means cwd is unavailable.
 func (t *Thread) Cwd() string { return t.cwd }
 
+// ApprovalsReviewer returns the provider's reviewer at start, fork, or resume.
+// Empty means unavailable. Later settings changes do not update this snapshot.
+func (t *Thread) ApprovalsReviewer() types.ApprovalsReviewer { return t.approvalsReviewer }
+
 // validateThreadWebSearchMode checks managed constraints before Codex can
 // substitute its own allowed mode for the SDK's requested mode.
 func (c *Client) validateThreadWebSearchMode(ctx context.Context, mode types.WebSearchMode) error {
@@ -51,29 +56,22 @@ func (c *Client) validateThreadWebSearchMode(ctx context.Context, mode types.Web
 	return threadconfig.ValidateWebSearchMode(mode, requirements)
 }
 
-type threadResumeRequest struct {
-	params          map[string]any
-	cwd             string
-	reasoningEffort string
-}
-
-func (c *Client) prepareThreadResume(ctx context.Context, threadID string, opts *types.ResumeOptions) (threadResumeRequest, error) {
-	if opts == nil {
-		opts = &types.ResumeOptions{}
+func (c *Client) prepareThreadResume(ctx context.Context, threadID string, opts *types.ResumeOptions) (threadconfig.ResumeRequest, error) {
+	request, err := threadconfig.BuildResume(c.opts, threadID, opts)
+	if err != nil {
+		return threadconfig.ResumeRequest{}, err
 	}
-	overrides := threadconfig.ResolveResumeOverrides(c.opts, opts)
-	if err := c.validateThreadWebSearchMode(ctx, overrides.WebSearchMode); err != nil {
-		return threadResumeRequest{}, err
+	if err := c.validateThreadWebSearchMode(ctx, request.WebSearchMode); err != nil {
+		return threadconfig.ResumeRequest{}, err
 	}
-	params := overrides.Params(threadID, opts.Cwd)
-	if overrides.ReasoningEffort != "" {
+	if request.ReasoningEffort != "" {
 		model, err := c.readResumeModel(ctx, threadID)
 		if err != nil {
-			return threadResumeRequest{}, err
+			return threadconfig.ResumeRequest{}, err
 		}
-		params["model"] = model
+		request.Params["model"] = model
 	}
-	return threadResumeRequest{params: params, cwd: opts.Cwd, reasoningEffort: overrides.ReasoningEffort}, nil
+	return request, nil
 }
 
 // An effort override disables Codex's normal model restoration. Ask the
@@ -149,7 +147,7 @@ func (c *Client) ResumeThread(ctx context.Context, threadID string, opts *types.
 	if err != nil {
 		return nil, fmt.Errorf("codex.Client.ResumeThread: %w", err)
 	}
-	handle, err := c.session.ResumeThread(ctx, threadID, request.params, request.cwd, request.reasoningEffort)
+	handle, err := c.session.ResumeThread(ctx, threadID, request)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +202,10 @@ func (c *Client) ArchiveThread(ctx context.Context, threadID string) error {
 }
 
 func (c *Client) threadFromHandle(handle session.ThreadHandle) *Thread {
-	return &Thread{client: c, id: handle.ID, model: handle.Model, cwd: handle.Cwd, record: handle.Record}
+	return &Thread{
+		client: c, id: handle.ID, model: handle.Model, record: handle.Record,
+		cwd: handle.Settings.Cwd, approvalsReviewer: handle.Settings.ApprovalsReviewer,
+	}
 }
 
 // Rollback removes the last numTurns turns from this thread's history.

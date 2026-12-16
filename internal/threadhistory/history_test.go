@@ -245,3 +245,34 @@ func TestHistoryRejectsMalformedTimestampOrStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestReadThreadTurnAttribution(t *testing.T) {
+	t.Parallel()
+	const persisted = `{"id":"worker","rootTurnId":"origin","clientTurnId":"corr","status":"completed","items":[],"future":3}`
+	raw := json.RawMessage(`{"thread":{"id":"T","turns":[` + persisted + `,
+		{"id":"older","rootTurnId":null,"clientTurnId":null,"status":"completed","items":[]},
+		{"id":"legacy","status":"completed","items":[]}]}}`)
+	send := func(_ context.Context, method string, params any) (jsonrpc.Response, error) {
+		if method != "thread/read" || !reflect.DeepEqual(params, map[string]any{"threadId": "T", "includeTurns": true}) {
+			t.Fatalf("unexpected %s request: %#v", method, params)
+		}
+		return jsonrpc.Response{Result: raw}, nil
+	}
+	read, err := ReadThread(t.Context(), send, "T", &types.ThreadReadOptions{IncludeTurns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	turns := read.Thread.Turns
+	if len(turns) != 3 {
+		t.Fatalf("got %d turns", len(turns))
+	}
+	if got := turns[0]; got.ID != "worker" || got.RootTurnID != "origin" || got.ClientTurnID != "corr" || got.Status != "completed" || string(got.Raw) != persisted {
+		t.Fatalf("persisted turn = %+v, raw = %s", got, got.Raw)
+	}
+	for _, old := range turns[1:] {
+		if old.RootTurnID != "" || old.ClientTurnID != "" {
+			t.Fatalf("unexpected attribution: %+v", old)
+		}
+	}
+}

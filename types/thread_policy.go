@@ -46,3 +46,19 @@ type WebSearchModeDisallowedError struct {
 func (e *WebSearchModeDisallowedError) Error() string {
 	return fmt.Sprintf("codex: web-search mode %q is disallowed by provider-managed requirements", e.Mode)
 }
+
+// ThreadReviewerMismatchError reports that the provider did not confirm a
+// requested reviewer. The thread may exist even though no handle was returned.
+// Reported is empty for absent, null or malformed reviewer evidence.
+type ThreadReviewerMismatchError struct {
+	ThreadID  string
+	Requested ApprovalsReviewer
+	Reported  ApprovalsReviewer
+}
+
+func (e *ThreadReviewerMismatchError) Error() string {
+	if e.Reported == "" {
+		return fmt.Sprintf("codex: thread %q did not report a valid approvalsReviewer for the requested reviewer %q", e.ThreadID, e.Requested)
+	}
+	return fmt.Sprintf("codex: thread %q reported a different approvalsReviewer than requested (%q)", e.ThreadID, e.Requested)
+}

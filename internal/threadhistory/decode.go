@@ -107,11 +107,13 @@ func parseThreadRecord(raw json.RawMessage) (types.ThreadRecord, error) {
 
 func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
 	var row struct {
-		ID          string            `json:"id"`
-		Status      string            `json:"status"`
-		StartedAt   historyTimestamp  `json:"startedAt"`
-		CompletedAt historyTimestamp  `json:"completedAt"`
-		Items       []json.RawMessage `json:"items"`
+		ID           string            `json:"id"`
+		RootTurnID   string            `json:"rootTurnId"`
+		ClientTurnID string            `json:"clientTurnId"`
+		Status       string            `json:"status"`
+		StartedAt    historyTimestamp  `json:"startedAt"`
+		CompletedAt  historyTimestamp  `json:"completedAt"`
+		Items        []json.RawMessage `json:"items"`
 	}
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return types.ThreadHistoryTurn{}, types.NewJSONDecodeError(string(raw), err)
@@ -132,12 +134,14 @@ func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error
 		})
 	}
 	return types.ThreadHistoryTurn{
-		ID:          row.ID,
-		Status:      row.Status,
-		StartedAt:   string(row.StartedAt),
-		CompletedAt: string(row.CompletedAt),
-		Items:       items,
-		Raw:         cloneRaw(raw),
+		ID:           row.ID,
+		RootTurnID:   row.RootTurnID,
+		ClientTurnID: row.ClientTurnID,
+		Status:       row.Status,
+		StartedAt:    string(row.StartedAt),
+		CompletedAt:  string(row.CompletedAt),
+		Items:        items,
+		Raw:          cloneRaw(raw),
 	}, nil
 }
 

@@ -617,3 +617,35 @@ func TestParseEvent_ItemEnvelopeFallbackToInnerID(t *testing.T) {
 		t.Fatalf("ItemID = %q, want inner-id", is.ItemID)
 	}
 }
+
+func TestParseEvent_TurnAttribution(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, params, root, client string
+	}{
+		{"nested", `{"threadId":"T","turn":{"id":"worker","rootTurnId":"origin","clientTurnId":"corr","status":"failed","error":{"message":"failure"},"items":[]},"usage":{"inputTokens":4}}`, "origin", "corr"},
+		{"flat", `{"threadId":"T","turnId":"worker","rootTurnId":"origin","clientTurnId":"corr","status":"failed","error":{"message":"failure"},"usage":{"inputTokens":4}}`, "origin", "corr"},
+		{"null", `{"threadId":"T","turn":{"id":"worker","rootTurnId":null,"clientTurnId":null,"status":"failed","error":{"message":"failure"},"items":[]},"usage":{"inputTokens":4}}`, "", ""},
+		{"absent", `{"threadId":"T","turnId":"worker","status":"failed","error":{"message":"failure"},"usage":{"inputTokens":4}}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start, err := ParseEvent(jsonrpc.Notification{Method: "turn/started", Params: json.RawMessage(tc.params)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := start.(*types.TurnStarted); !ok || got.ThreadID != "T" || got.TurnID != "worker" || got.RootTurnID != tc.root || got.ClientTurnID != tc.client {
+				t.Errorf("started = %+v", start)
+			}
+			end, err := ParseEvent(jsonrpc.Notification{Method: "turn/completed", Params: json.RawMessage(tc.params)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := end.(*types.TurnCompleted)
+			if !ok || got.ThreadID != "T" || got.TurnID != "worker" || got.RootTurnID != tc.root || got.ClientTurnID != tc.client ||
+				got.Status != "failed" || got.Error != "failure" || !got.UsagePresent || got.Usage.InputTokens != 4 {
+				t.Errorf("completed = %+v", end)
+			}
+		})
+	}
+}

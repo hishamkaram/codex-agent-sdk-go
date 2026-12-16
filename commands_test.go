@@ -795,7 +795,11 @@ func TestListMCPServerStatusPageRejectsInvalidOptions(t *testing.T) {
 	t.Parallel()
 
 	c, server := setupMockClient(t, types.NewCodexOptions(), nil)
+	id, invalid := "finder", "\xff"
 	for _, opts := range []types.MCPServerStatusListOptions{
+		{ConnectorID: &invalid},
+		{ConnectorID: &id, EnvironmentID: "env", ServerName: "server"},
+		{ConnectorID: &id, EnvironmentID: "env", ThreadID: "thread-id"},
 		{EnvironmentID: "env", ThreadID: "thread-id"},
 		{EnvironmentID: "env", ServerName: "server"},
 		{Detail: "unknown"},

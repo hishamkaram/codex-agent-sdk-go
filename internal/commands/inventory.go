@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
@@ -107,6 +109,15 @@ func ListMCPServerStatusPage(ctx context.Context, send Send, opts *types.MCPServ
 	default:
 		return nil, fmt.Errorf("codex.Client.ListMCPServerStatusPage: invalid inventory detail")
 	}
+	if params.ConnectorID != nil {
+		// Use one value for the wire request and the returned page. JSON encoding
+		// would otherwise silently replace invalid UTF-8 in the requested ID.
+		id := *params.ConnectorID
+		if !utf8.ValidString(id) {
+			return nil, fmt.Errorf("codex.Client.ListMCPServerStatusPage: connector ID must be valid UTF-8")
+		}
+		params.ConnectorID = &id
+	}
 	page, err := listMCPServerStatusPage(ctx, send, "ListMCPServerStatusPage", params)
 	if err != nil {
 		return nil, err
@@ -114,7 +125,32 @@ func ListMCPServerStatusPage(ctx context.Context, send Send, opts *types.MCPServ
 	if page.Data == nil {
 		return nil, fmt.Errorf("codex.Client.ListMCPServerStatusPage: response data must be a non-null array")
 	}
+	if params.ConnectorID != nil {
+		// Older peers can silently ignore connectorId. Apply the same predicate
+		// to each owned tool map without dropping registrations or moving cursors.
+		for i := range page.Data {
+			maps.DeleteFunc(page.Data[i].Tools, func(_ string, tool json.RawMessage) bool {
+				return !mcpToolMatchesConnector(tool, *params.ConnectorID)
+			})
+		}
+	}
 	return page, nil
+}
+
+func mcpToolMatchesConnector(tool json.RawMessage, id string) bool {
+	// Map keys preserve exact casing. Missing or non-object metadata and
+	// non-string identifiers cannot establish a match, even for an empty ID.
+	var fields, meta map[string]json.RawMessage
+	if json.Unmarshal(tool, &fields) != nil || json.Unmarshal(fields["_meta"], &meta) != nil {
+		return false
+	}
+	for _, key := range []string{"connector_id", "connectorId"} {
+		var value *string
+		if raw, ok := meta[key]; ok && json.Unmarshal(raw, &value) == nil && value != nil && *value == id {
+			return true
+		}
+	}
+	return false
 }
 
 func listMCPServerStatusPage(ctx context.Context, send Send, callerName string, params types.MCPServerStatusListOptions) (*types.MCPServerStatusListResult, error) {

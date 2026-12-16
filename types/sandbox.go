@@ -51,3 +51,16 @@ const (
 	// combination with SandboxWorkspaceWrite or SandboxDangerFullAccess.
 	ApprovalNever ApprovalPolicy = "never"
 )
+
+// ApprovalsReviewer selects who reviews approval requests on a thread.
+// The empty string leaves selection to the provider.
+type ApprovalsReviewer string
+
+const (
+	// ApprovalsReviewerUser routes requests to the client for manual review.
+	ApprovalsReviewerUser ApprovalsReviewer = "user"
+	// ApprovalsReviewerAutoReview requests provider-managed automatic review.
+	ApprovalsReviewerAutoReview ApprovalsReviewer = "auto_review"
+	// ApprovalsReviewerGuardianSubagent is the legacy spelling of auto_review.
+	ApprovalsReviewerGuardianSubagent ApprovalsReviewer = "guardian_subagent"
+)

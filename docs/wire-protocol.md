@@ -35,19 +35,19 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.StartThread` |
-| `thread/resume` | `{threadId,cwd?,config?}` | `{thread:{id,…},model}` | `Client.ResumeThread` |
+| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.StartThread` |
+| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer}` | `Client.ResumeThread` |
 | `thread/list` | `{}` | `{threads:[…]}` | `Client.ListThreads` |
-| `thread/fork` | `{threadId,…,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.ForkThread` |
+| `thread/fork` | `{threadId,…,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
 | `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |
-| `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
+| `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,connectorId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
 | `skills/list` | `{cwds?,forceReload?}` | `{data:[{cwd,skills,errors}]}` | `Client.ListSkills`, `Client.ListSkillsWithOptions` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |
-| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?}` | `{turn:{id,…}}` | `Thread.RunStreamed` |
+| `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?,parentTurnId?,rootTurnId?}` | `{turn:{id,…}}` | `Thread.Run`, `Thread.RunStreamed` |
 | `turn/interrupt` | `{threadId,turnId}` | `{}` | `Thread.Interrupt`, `Client.InterruptThreadTurn` |
 | `thread/backgroundTerminals/list` | `{threadId,cursor?,limit}` | `{data:[…],nextCursor?}` | `Client.ListBackgroundTerminals` |
 | `thread/backgroundTerminals/terminate` | `{threadId,processId}` | `{terminated}` | `Client.TerminateBackgroundTerminal` |
@@ -63,6 +63,14 @@ preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
 decoded as reported. The provider enforces authorization and runtime capability
 checks.
 
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#mcp-server-capabilities)
+accepts an optional `connectorId` on `mcpServerStatus/list`. Both Codex and
+the SDK keep a tool when either `_meta.connector_id` or `_meta.connectorId`
+matches the requested string exactly. The rule applies to metadata
+reported by Codex. For example, that release
+[removes `connector_id` from custom server tools](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/codex-mcp/src/rmcp_client.rs#L1160-L1191)
+before filtering. Server selection, status fields and cursors are unchanged.
+
 Both `mcpServerStatus/list` detail modes can carry nullable `pluginId`,
 `httpOrigin`, `serverInfo`, `serverCapabilities` and `toolListMeta` in
 [Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/McpServerStatus.ts).
@@ -77,6 +85,11 @@ support `config.sandbox_workspace_write.network_access` and
 `config.sandbox_workspace_write.writable_roots`. Resume omits the
 workspace-write object so the server can restore saved policy. See
 [thread configuration](thread-options.md) for option precedence and reply checks.
+
+Start, fork and resume use top-level `approvalsReviewer` in both directions.
+The SDK omits the field unless explicitly set and verifies any explicit
+selection against the reply. See [approval reviewer](thread-options.md#approval-reviewer)
+for accepted values, aliases and legacy peers.
 
 `approvalPolicy` is a wire union. Ordinary policies are JSON strings
 (`"untrusted"`, `"on-failure"`, `"on-request"`, `"never"`). Granular is
@@ -263,6 +276,29 @@ Wire field is `text`. The struct exposes `Text string` with JSON tag
 ```
 
 The Go type is `Content []UserMessagePart` — not a single string.
+
+### Delegated turn attribution
+
+On [Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts),
+`parentTurnId` identifies the turn that delegated the work and `rootTurnId`
+identifies the first turn in that chain. For a fresh turn, omitting the root
+makes the turn its own root. Both fields are ignored when a request adds
+input to an active turn. Older peers may ignore or reject them. The SDK
+propagates errors and never retries a start to recover missing attribution.
+
+`TurnStarted`, `TurnCompleted` and `ThreadHistoryTurn` expose the provider's
+`RootTurnID`. They also expose `ClientTurnID` when present in newer replies
+such as [Codex 0.177.0 Turn](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/schema/typescript/v2/Turn.ts).
+Missing or null IDs are empty strings. The buffered `Turn` copies these values
+from a matching completion. Check `Turn.Events` for start-only evidence.
+Sending a request alone cannot confirm attribution.
+
+These fields are advisory. They grant no authority and provide no
+deduplication. The SDK never links parent and worker cancellation.
+The SDK sends no `clientTurnId`.
+[Turn execution](architecture.md#turn-execution) still requires the actual
+thread and turn IDs. A shared root cannot prove ownership for automatic
+interruption.
 
 ### `turn/completed` nests status inside `turn`
 

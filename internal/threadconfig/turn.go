@@ -3,18 +3,26 @@ package threadconfig
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
 // BuildTurnStartParams builds the optional wire fields for turn/start.
-func BuildTurnStartParams(threadID string, input []map[string]any, opts *types.RunOptions) map[string]any {
+func BuildTurnStartParams(threadID string, input []map[string]any, opts *types.RunOptions) (map[string]any, error) {
 	params := map[string]any{
 		"threadId": threadID,
 		"input":    input,
 	}
 	if opts == nil {
-		return params
+		return params, nil
+	}
+	if err := setTurnID(params, "parentTurnId", opts.ParentTurnID); err != nil {
+		return nil, err
+	}
+	if err := setTurnID(params, "rootTurnId", opts.RootTurnID); err != nil {
+		return nil, err
 	}
 	if opts.OutputSchema != nil {
 		params["outputSchema"] = opts.OutputSchema
@@ -28,7 +36,19 @@ func BuildTurnStartParams(threadID string, input []map[string]any, opts *types.R
 	if opts.CyberAccessProgram != nil {
 		params["cyberAccessProgram"] = *opts.CyberAccessProgram
 	}
-	return params
+	return params, nil
+}
+
+// IDs are opaque. Reject values that JSON encoding would silently replace.
+func setTurnID(params map[string]any, key string, value *string) error {
+	if value == nil {
+		return nil
+	}
+	if !utf8.ValidString(*value) || strings.TrimSpace(*value) == "" {
+		return fmt.Errorf("turn/start: %s must be a nonblank UTF-8 string", key)
+	}
+	params[key] = *value
+	return nil
 }
 
 // BuildTurnInput constructs the "input" array for turn/start. Spike

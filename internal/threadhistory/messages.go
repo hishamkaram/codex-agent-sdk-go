@@ -10,7 +10,8 @@ import (
 // Messages extracts the user and assistant messages in the requested window.
 func Messages(thread types.ThreadRecord, opts *types.GetThreadMessagesOptions) []types.ThreadMessage {
 	var out []types.ThreadMessage
-	for _, turn := range thread.Turns {
+	for i := range thread.Turns {
+		turn := &thread.Turns[i]
 		for _, item := range turn.Items {
 			msg, ok := threadMessageFromItem(thread.ID, turn.ID, item)
 			if ok {
