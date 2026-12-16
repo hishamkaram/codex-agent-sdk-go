@@ -136,6 +136,55 @@ scheduled := &types.ThreadOptions{
 
 `ThreadSource` accepts a custom string for a newly created or forked conversation. The empty string defers to the server. A resume request preserves the conversation's source.
 
+## Sandbox and approval snapshots
+
+`Thread.Policy()` returns a fresh copy of what Codex reported at start, fork
+or resume. Use `Sandbox.Type` for the wire name, `ApprovalPolicy` for the
+policy, and `Granular` for recognized structured approval settings.
+A non-nil `Sandbox.NetworkAccess` distinguishes explicit false from missing
+data. An external sandbox reports `ExternalNetworkAccess` as a string.
+
+Older peers may omit these fields. The SDK preserves future type names and
+scalar approval strings. `RawSandbox` and `RawApprovalPolicy` retain the
+response values, including unknown shapes. A nil slice means absent and
+the bytes `null` mean explicit null. Keep these fields and writable paths
+out of logs. Missing or malformed data provides no assurance of restrictions.
+
+```go
+thread, err := client.StartThread(ctx, &types.ThreadOptions{
+    Sandbox:        types.SandboxReadOnly,
+    ApprovalPolicy: types.ApprovalOnRequest,
+    VerifyPolicy:   true,
+})
+if err != nil {
+    return types.ThreadPolicy{}, err
+}
+return thread.Policy(), nil
+```
+
+`VerifyPolicy` is local and off by default. On start and fork it compares
+the sent sandbox mode and approval policy, including SDK defaults, before
+registering a handle. It requires both choices to be supported after
+applying defaults. Otherwise the SDK rejects the request before sending
+it. See the [wire mappings](wire-protocol.md#thread-policy-readback).
+The mode comparison does not impose network, root or temporary directory
+preferences. [Explicit workspace settings](#workspace-writes-and-network-access)
+are always checked, even with `VerifyPolicy` off.
+
+Missing, ambiguous, unrecognized or conflicting evidence, including a
+managed override, fails strict verification. Use `errors.As` with
+`*types.ThreadPolicyMismatchError`. Its `Field` identifies the failed
+check and `ThreadID` identifies the provider thread for inspection or
+archiving. The SDK never retries, substitutes another policy or changes
+global settings. Provider rejections remain provider errors.
+
+Resume reports saved settings without applying or checking new-thread
+sandbox and approval defaults. The sandbox is a legacy projection.
+It cannot establish profile provenance or operating system enforcement.
+Later turns, grants and managed policy changes do not refresh a handle's
+snapshot. Approval callbacks still apply only to [requests routed to the
+client](approvals.md).
+
 ## Workspace writes and network access
 
 Select `SandboxWorkspaceWrite` on the request or through the client default before supplying either workspace-write option. `NetworkAccessEnabled` set to `nil` inherits the server's network policy. A pointer to false restricts command networking, while a pointer to true requests network access within the workspace-write sandbox. Managed settings can restrict which requests the app-server accepts.

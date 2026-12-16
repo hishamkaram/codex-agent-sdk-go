@@ -389,6 +389,11 @@ const (
 
 // ThreadOptions overrides per-thread defaults for StartThread and ForkThread.
 type ThreadOptions struct {
+	// VerifyPolicy requires start or fork to confirm the sent sandbox mode
+	// and approval policy before returning a handle. Explicit workspace
+	// roots and network access are always checked.
+	VerifyPolicy bool
+
 	// ServiceTier selects a persistent tier on start or fork. Omit it to
 	// leave selection to the provider.
 	ServiceTier ServiceTier
@@ -561,7 +566,7 @@ type ThreadListPage struct {
 	Raw             json.RawMessage
 }
 
-// SortDirection orders turns on a history page.
+// SortDirection orders turns or items on a history page.
 type SortDirection string
 
 const (
@@ -596,6 +601,36 @@ type ThreadTurnsPage struct {
 	NextCursor      *string
 	BackwardsCursor *string
 	Raw             json.RawMessage
+}
+
+// ThreadItemsListOptions selects one page of saved items. Leave TurnID nil
+// to read across turns. Order defaults to ascending. Supply either the opaque
+// Cursor or an exclusive AnchorItemID within a specific TurnID.
+type ThreadItemsListOptions struct {
+	TurnID        *string
+	Cursor        *string
+	AnchorItemID  *string
+	Limit         *uint32
+	SortDirection SortDirection
+}
+
+// ThreadItemsPage preserves provider order. Continue with NextCursor or use
+// BackwardsCursor with the opposite sort direction. Nil means unavailable.
+type ThreadItemsPage struct {
+	Items           []ThreadItemEntry
+	NextCursor      *string
+	BackwardsCursor *string
+	Raw             json.RawMessage
+}
+
+// ThreadItemEntry associates a saved item with its turn. Timestamps are
+// Unix milliseconds, nil when unrecorded. Raw includes the entire entry.
+type ThreadItemEntry struct {
+	TurnID        string
+	Item          ThreadHistoryItem
+	StartedAtMS   *int64
+	CompletedAtMS *int64
+	Raw           json.RawMessage
 }
 
 // ThreadReadOptions configures Client.ReadThread.

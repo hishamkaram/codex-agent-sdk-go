@@ -35,12 +35,13 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.StartThread` |
-| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
+| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.StartThread` |
+| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
 | `thread/list` | `{limit?,cursor?,…}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreads`, `Client.ListThreadsPage` |
 | `thread/read` | `{threadId,includeTurns?}` | `{thread}` | `Client.ReadThread`, `Client.GetThreadMessages` |
 | `thread/turns/list` | `{threadId,cursor?,limit?,sortDirection?,itemsView?}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreadTurnsPage` |
-| `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
+| `thread/items/list` | `{threadId,turnId?,cursor?,limit?,sortDirection?}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreadItemsPage` |
+| `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
@@ -94,9 +95,23 @@ The SDK omits the field unless explicitly set and verifies any explicit
 selection against the reply. See [approval reviewer](thread-options.md#approval-reviewer)
 for accepted values, aliases and legacy peers.
 
-`approvalPolicy` is a wire union. Ordinary policies are JSON strings
-(`"untrusted"`, `"on-failure"`, `"on-request"`, `"never"`). Granular is
-sent as:
+### Thread policy readback
+
+Start, fork and resume report top-level `sandbox` and `approvalPolicy`.
+Resume sends neither option. The SDK's [opt-in creation check](thread-options.md#sandbox-and-approval-snapshots)
+requires an exact supported [Codex 0.177.4 sandbox shape](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/SandboxPolicy.ts).
+
+| Sent mode | Reply `type` | Other required fields |
+| --- | --- | --- |
+| `read-only` | `readOnly` | Boolean `networkAccess` |
+| `workspace-write` | `workspaceWrite` | Absolute `writableRoots` array and booleans `networkAccess`, `excludeTmpdirEnvVar`, `excludeSlashTmp` |
+| `danger-full-access` | `dangerFullAccess` | None |
+
+`externalSandbox` has no matching request mode. Unknown members,
+case variants and aliases cannot confirm a policy. Strict approval
+matching accepts exact scalar `"untrusted"`, `"on-request"` and `"never"`.
+Legacy `"on-failure"` has no strict mapping. `ApprovalGranular` sends
+the following object when supported by the peer.
 
 ```json
 {
@@ -107,6 +122,13 @@ sent as:
   }
 }
 ```
+
+The response must match all three flags. Codex [defaults the optional
+`skill_approval` and `request_permissions` flags to false](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/src/protocol/v2/shared.rs#L229-L244).
+Strict matching accepts omitted or false for those two flags. A scalar
+`"granular"` cannot confirm structured settings.
+
+### Background terminals
 
 Background terminal methods require the experimental app-server capability.
 Callers must use `DiscoverRuntimeFeatures` and require each schema-proven
@@ -164,6 +186,54 @@ arguments leave account selection ambiguous. These omissions cannot rule
 out a call, error or account context. [Experimental summary metadata](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L2027-L2040)
 stays in the raw turn when present. No metadata request is made. Keep raw
 history, inputs and attachment paths out of logs.
+
+### Reading one page of items
+
+For paginated threads [Codex 0.178.0 deprecates full hydration](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadReadParams.ts).
+Use `ReadThread` with `IncludeTurns` false for metadata, then request
+turns or items as needed. `GetThreadMessages` still reads the full history
+before applying its local window.
+
+`Client.ListThreadItemsPage` makes one read-only request. Omit `TurnID`
+for a thread-wide page, where each entry identifies its own turn. To
+start just after a known item in one turn, use an exclusive anchor.
+
+```go
+limit := uint32(10)
+opts := types.ThreadItemsListOptions{
+    TurnID:       &turnID,
+    AnchorItemID: &itemID,
+    Limit:        &limit,
+}
+page, err := client.ListThreadItemsPage(ctx, threadID, &opts)
+if err != nil {
+    return err
+}
+if page.NextCursor != nil {
+    opts.AnchorItemID = nil
+    opts.Cursor = page.NextCursor // Same turn and direction for the next call.
+}
+```
+
+Ascending order (the default) returns newer items after the anchor.
+Descending order returns older ones. An anchor requires a turn ID and
+cannot be combined with `Cursor`. Pass opaque cursors unchanged. Nil
+`NextCursor` ends traversal. To reverse, pass `BackwardsCursor` when
+available and change direction. The [reverse page](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/thread-store/src/local/thread_history/segment_paging.rs#L642-L680)
+includes the first item of the previous page again.
+
+The [server](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L3965-L4034)
+defaults to 25 items and clamps explicit limits to 1–100. A limit counts
+items. A single item can still exceed the [frame limit](#framing).
+Unavailable methods or unsupported storage return errors. The SDK never
+resumes the thread or falls back to a full read.
+
+`StartedAtMS` and `CompletedAtMS` are nullable Unix milliseconds.
+The page, entries and items retain independent raw JSON, including
+unknown item variants. Missing details do not rule out execution.
+[Saved MCP output](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server/README.md#L1143-L1175)
+over 64 KiB may be a bounded preview. This API requests no image or
+output deferral and never calls the experimental `thread/items/read`.
 
 ## Server-initiated notifications (→ ThreadEvent)
 

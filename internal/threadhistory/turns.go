@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -34,7 +32,7 @@ func ListThreadTurnsPage(ctx context.Context, send Send, threadID string, opts *
 		return nil, fmt.Errorf("codex.Client.ListThreadTurnsPage: %w", err)
 	}
 	if resp.Error != nil {
-		return nil, turnsListRPCError(threadID, resp.Error)
+		return nil, pageRPCError(listTurnsMethod, threadID, resp.Error)
 	}
 	page, err := decodeTurnsPage(resp.Result, params.Limit)
 	if err != nil {
@@ -44,16 +42,8 @@ func ListThreadTurnsPage(ctx context.Context, send Send, threadID string, opts *
 }
 
 func (p turnsListParams) validate() error {
-	if strings.TrimSpace(p.ThreadID) == "" || !utf8.ValidString(p.ThreadID) {
-		return types.NewThreadHistoryError(types.ThreadHistoryInvalidThreadID, p.ThreadID, "thread id must be nonblank UTF-8", nil)
-	}
-	if p.Cursor != nil && !utf8.ValidString(*p.Cursor) {
-		return types.NewThreadHistoryError(types.ThreadHistoryUnsupportedPaging, p.ThreadID, "cursor must be valid UTF-8", nil)
-	}
-	switch p.SortDirection {
-	case "", types.SortDirectionAsc, types.SortDirectionDesc:
-	default:
-		return types.NewThreadHistoryError(types.ThreadHistoryUnsupportedPaging, p.ThreadID, "invalid turn sort direction", nil)
+	if err := validatePageOptions(p.ThreadID, p.Cursor, p.SortDirection); err != nil {
+		return err
 	}
 	switch p.ItemsView {
 	case "", types.TurnItemsViewNotLoaded, types.TurnItemsViewSummary, types.TurnItemsViewFull:
@@ -63,29 +53,10 @@ func (p turnsListParams) validate() error {
 	return nil
 }
 
-func turnsListRPCError(threadID string, rpc *jsonrpc.RPCError) error {
-	switch {
-	case MethodRejected(listTurnsMethod, rpc):
-		return types.NewThreadHistoryError(types.ThreadHistoryFeatureUnavailable, threadID, listTurnsMethod+" unavailable", types.NewRPCError(rpc.Code, rpc.Message, rpc.Data))
-	case rpc.Message == "ephemeral threads do not support "+listTurnsMethod:
-		return types.NewThreadHistoryError(types.ThreadHistoryUnsupportedPaging, threadID, "turn paging requires persisted history", types.NewRPCError(rpc.Code, rpc.Message, rpc.Data))
-	default:
-		return threadHistoryRPCError(listTurnsMethod, threadID, rpc.Code, rpc.Message, rpc.Data)
-	}
-}
-
 func decodeTurnsPage(raw json.RawMessage, limit *uint32) (*types.ThreadTurnsPage, error) {
-	var page struct {
-		Data            []json.RawMessage `json:"data"`
-		NextCursor      *string           `json:"nextCursor"`
-		BackwardsCursor *string           `json:"backwardsCursor"`
-	}
-	if err := json.Unmarshal(raw, &page); err != nil {
+	page, err := decodeHistoryPage(raw, limit)
+	if err != nil {
 		return nil, err
-	}
-	// Codex clamps an explicit zero page size to one.
-	if page.Data == nil || limit != nil && uint64(len(page.Data)) > uint64(max(1, *limit)) {
-		return nil, errors.New("invalid turns data page")
 	}
 	turns := make([]types.ThreadHistoryTurn, 0, len(page.Data))
 	for i, row := range page.Data {
@@ -124,8 +95,8 @@ func decodeListedTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
 		return types.ThreadHistoryTurn{}, err
 	}
 	for _, item := range turn.Items {
-		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Type) == "" {
-			return types.ThreadHistoryTurn{}, errors.New("missing item ID or type")
+		if itemErr := validateListedItem(item); itemErr != nil {
+			return types.ThreadHistoryTurn{}, itemErr
 		}
 	}
 	return turn, nil
