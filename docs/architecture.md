@@ -77,7 +77,7 @@ go test -race -short . -run 'TestClient_ApprovalCallback|TestFileApprovalOrdered
 
 ```bash
 go test -race -short ./types ./internal/events ./internal/threadhistory
-go test -race -short . -run 'TestClient_ThreadRun|TestReadThreadAndMessages|TestListThreadsPage|TestListThreadTurnsPage|TestThreadRollback'
+go test -race -short . -run 'TestClient_ThreadRun|TestReadThreadAndMessages|TestListThreadsPage|TestListThreadTurnsPage|TestListThreadItemsPage|TestThreadRollback'
 ```
 
 #### Transport and capability probes
@@ -154,8 +154,14 @@ Read-only history APIs:
   `thread/turns/list`. It can include an in-progress turn. Rollback shares
   the request shape and separately checks terminal status, count, unique
   IDs and cursor progress before any revert.
+- `Client.ListThreadItemsPage(ctx, threadID, opts)` reads one
+  [page of items](wire-protocol.md#reading-one-page-of-items) across the
+  thread or within a single turn via `thread/items/list`. A named item
+  anchor requires a turn ID and excludes that item.
 - `Client.ReadThread(ctx, threadID, opts)` calls `thread/read` and requests
-  the entire saved history when `IncludeTurns` is true.
+  the entire saved history when `IncludeTurns` is true. For paginated
+  threads Codex deprecates full hydration. Use metadata and explicit turn
+  or item pages instead.
 - `Client.GetThreadMessages(ctx, threadID, opts)` reads that full history
   before applying offset and limit locally to user and assistant messages.
 - Thread, turn, item, and list records keep raw JSON for schema drift.
@@ -180,7 +186,8 @@ Provider files touched:
 Drift guard:
 
 - The vendored app-server schema covers `thread/read`,
-  paged/filterable `thread/list`, `thread/turns/list`, and turn item shapes. Tests parse mock
+  paged/filterable `thread/list`, `thread/turns/list`, `thread/items/list`,
+  and turn item shapes. Tests parse mock
   JSON-RPC fixtures and preserve raw fields so new app-server keys do not
   become data loss.
 
@@ -241,7 +248,7 @@ the active turn. A failed partial stdin frame closes the connection.
 
 | Call | Safe from multiple goroutines? |
 |---|---|
-| `Client.{StartThread, ResumeThread, ListThreads, ListThreadsPage, ListThreadTurnsPage, ReadThread, GetThreadMessages, ForkThread, ArchiveThread}` | Yes |
+| `Client.{StartThread, ResumeThread, ListThreads, ListThreadsPage, ListThreadTurnsPage, ListThreadItemsPage, ReadThread, GetThreadMessages, ForkThread, ArchiveThread}` | Yes |
 | `Thread.Run` / `Thread.RunStreamed` on the SAME thread | Serialized by provider thread ID across handles |
 | `Thread.Run` / `Thread.RunStreamed` on DIFFERENT threads of one Client | Yes — they share the dispatcher but have independent operation streams |
 | `Thread.Interrupt` | Yes |

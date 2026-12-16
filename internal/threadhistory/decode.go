@@ -145,18 +145,11 @@ func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error
 func (row *historyTurnRow) project(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
 	items := make([]types.ThreadHistoryItem, 0, len(row.Items))
 	for _, itemRaw := range row.Items {
-		var probe struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
-		}
-		if err := json.Unmarshal(itemRaw, &probe); err != nil {
+		item, err := decodeHistoryItem(itemRaw)
+		if err != nil {
 			return types.ThreadHistoryTurn{}, types.NewJSONDecodeError(string(itemRaw), err)
 		}
-		items = append(items, types.ThreadHistoryItem{
-			Type: probe.Type,
-			ID:   probe.ID,
-			Raw:  cloneRaw(itemRaw),
-		})
+		items = append(items, item)
 	}
 	return types.ThreadHistoryTurn{
 		ID:           row.ID,
@@ -170,6 +163,17 @@ func (row *historyTurnRow) project(raw json.RawMessage) (types.ThreadHistoryTurn
 		Items:        items,
 		Raw:          cloneRaw(raw),
 	}, nil
+}
+
+func decodeHistoryItem(raw json.RawMessage) (types.ThreadHistoryItem, error) {
+	var item struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		return types.ThreadHistoryItem{}, err
+	}
+	return types.ThreadHistoryItem{Type: item.Type, ID: item.ID, Raw: cloneRaw(raw)}, nil
 }
 
 // historyTimestamp exposes provider Unix seconds as UTC RFC3339 while

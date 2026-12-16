@@ -293,3 +293,20 @@ func TestListThreadTurnsPageOwnsRawReply(t *testing.T) {
 		t.Fatalf("empty page=%+v", page)
 	}
 }
+
+func TestListThreadItemsPageOwnsRawReply(t *testing.T) {
+	t.Parallel()
+	const reply = `{ "data": [], "future": true, "backwardsCursor": null }`
+	raw := json.RawMessage(reply)
+	send := func(context.Context, string, any) (jsonrpc.Response, error) {
+		return jsonrpc.Response{Result: raw}, nil
+	}
+	page, err := ListThreadItemsPage(t.Context(), send, "T", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if page.Items == nil || len(page.Items) != 0 || string(page.Raw) != reply || page.NextCursor != nil || page.BackwardsCursor != nil {
+		t.Fatalf("empty page=%+v", page)
+	}
+}

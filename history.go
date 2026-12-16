@@ -34,6 +34,19 @@ func (c *Client) ListThreadTurnsPage(ctx context.Context, threadID string, opts 
 	return threadhistory.ListThreadTurnsPage(ctx, c.session.Demux().Send, threadID, opts)
 }
 
+// ListThreadItemsPage reads one page of saved items across a thread or
+// within a single turn. It never resumes the thread, retrieves deferred
+// output or falls back to reading the entire history.
+func (c *Client) ListThreadItemsPage(ctx context.Context, threadID string, opts *types.ThreadItemsListOptions) (*types.ThreadItemsPage, error) {
+	if c.session.Closed() {
+		return nil, fmt.Errorf("codex.Client.ListThreadItemsPage: %w", types.ErrClientClosed)
+	}
+	if !c.session.Connected() {
+		return nil, fmt.Errorf("codex.Client.ListThreadItemsPage: %w", types.ErrClientNotConnected)
+	}
+	return threadhistory.ListThreadItemsPage(ctx, c.session.Demux().Send, threadID, opts)
+}
+
 // ListThreadsPage returns a page of persisted thread metadata via thread/list.
 func (c *Client) ListThreadsPage(ctx context.Context, opts *types.ThreadListOptions) (*types.ThreadListPage, error) {
 	if c.session.Closed() {
