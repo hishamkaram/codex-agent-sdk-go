@@ -198,6 +198,12 @@ decision back.
 | `mcpServer/elicitation/request` | `*types.ElicitationRequest` | `{action,content?,_meta?}` |
 | `item/tool/requestUserInput` | `*types.ToolRequestUserInputRequest` | `{answers:{[questionId]:{answers:[...]}}}` |
 
+Codex 0.174.0 sends a boolean `isBlocking` on `item/tool/requestUserInput`.
+The SDK accepts omission from older peers and rejects explicit null. The
+deprecated `autoResolutionMs` accepts null or an unsigned 64-bit integer
+in milliseconds. Malformed metadata produces a parse error before the
+[structured question callback](approvals.md#structured-questions) runs.
+
 The SDK echoes the provider's string or signed 64-bit request ID in its
 reply. SDK-generated client request IDs continue to use unsigned integers.
 An invalid ID is reported as a decode gap because it cannot be correlated.

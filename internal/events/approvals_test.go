@@ -279,6 +279,9 @@ func TestParseApprovalRequest_ToolRequestUserInput(t *testing.T) {
 	if qr.ItemID != "item-1" || qr.ThreadID != "thread-1" || qr.TurnID != "turn-1" {
 		t.Fatalf("%+v", qr)
 	}
+	if qr.IsBlocking != nil || qr.AutoResolutionMS != nil {
+		t.Error("legacy request should leave both metadata fields unknown")
+	}
 	if len(qr.Questions) != 1 {
 		t.Fatalf("len(Questions) = %d", len(qr.Questions))
 	}
@@ -291,6 +294,86 @@ func TestParseApprovalRequest_ToolRequestUserInput(t *testing.T) {
 	}
 	if r.ApprovalMethod() != "item/tool/requestUserInput" {
 		t.Fatal("wrong method")
+	}
+}
+
+func TestParseApprovalRequest_UserInputMetadataJSON(t *testing.T) {
+	t.Parallel()
+	const params = `{"threadId":"T","turnId":"U","itemId":"I","questions":[],"isBlocking":false,"autoResolutionMs":0,"future":"private"}`
+	req, err := ParseApprovalRequest("item/tool/requestUserInput", json.RawMessage(params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"isBlocking":false`)) || !bytes.Contains(data, []byte(`"autoResolutionMs":0`)) {
+		t.Error("explicit false and zero must survive JSON marshaling")
+	}
+	if bytes.Contains(data, []byte("private")) {
+		t.Error("marshaled request includes raw provider data")
+	}
+}
+
+func TestParseApprovalRequest_UserInputMetadata(t *testing.T) {
+	t.Parallel()
+	const prefix = `{"threadId":"T","turnId":"U","itemId":"I","questions":[],`
+	for _, tc := range []struct {
+		name, fields string
+		blocking     bool
+		hasTiming    bool
+		ms           uint64
+	}{
+		{name: "nonblocking", fields: `"isBlocking":false,"autoResolutionMs":null`},
+		{name: "blocking", fields: `"isBlocking":true`, blocking: true},
+		{name: "zero", fields: `"isBlocking":true,"autoResolutionMs":0`, blocking: true, hasTiming: true},
+		{name: "maximum", fields: `"isBlocking":false,"autoResolutionMs":18446744073709551615`, hasTiming: true, ms: ^uint64(0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := prefix + tc.fields + `,"future":1}`
+			raw := json.RawMessage(want)
+			req, err := ParseApprovalRequest("item/tool/requestUserInput", raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, ok := req.(*types.ToolRequestUserInputRequest)
+			if !ok || r.IsBlocking == nil || *r.IsBlocking != tc.blocking {
+				t.Fatalf("expected explicit isBlocking=%t", tc.blocking)
+			}
+			if (r.AutoResolutionMS != nil) != tc.hasTiming || (tc.hasTiming && *r.AutoResolutionMS != tc.ms) {
+				t.Error("incorrect legacy timing or presence")
+			}
+			raw[0] = '['
+			if string(r.RawParams) != want {
+				t.Error("callback must own a copy of the original parameters")
+			}
+		})
+	}
+}
+
+func TestParseApprovalRequest_UserInputMalformedMetadata(t *testing.T) {
+	t.Parallel()
+	const prefix = `{"questions":[{"id":"q","header":"Plan","question":"private-prompt","isSecret":true}],"threadId":"T","turnId":"U","itemId":"I",`
+	for _, tc := range []struct{ name, field string }{
+		{"null blocking", `"isBlocking":null`},
+		{"string blocking", `"isBlocking":"false"`},
+		{"string timing", `"autoResolutionMs":"0"`},
+		{"negative timing", `"autoResolutionMs":-1`},
+		{"fractional timing", `"autoResolutionMs":0.5`},
+		{"overflow timing", `"autoResolutionMs":18446744073709551616`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req, err := ParseApprovalRequest("item/tool/requestUserInput", json.RawMessage(prefix+tc.field+"}"))
+			if req != nil || !types.IsMessageParseError(err) {
+				t.Fatal("malformed metadata must return a parse error without a request")
+			}
+			if strings.Contains(err.Error(), "private-prompt") || strings.Contains(err.Error(), "18446744073709551616") {
+				t.Error("diagnostic includes private request data")
+			}
+		})
 	}
 }
 
