@@ -40,6 +40,7 @@ field names preferred in this order: flat > nested.
 | `thread/list` | `{}` | `{threads:[…]}` | `Client.ListThreads` |
 | `thread/fork` | `{threadId,…,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
+| `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
 | `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |
@@ -61,6 +62,14 @@ empty wire arrays stay non-nil empty slices, unknown future enum strings are
 preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
 decoded as reported. The provider enforces authorization and runtime capability
 checks.
+
+Both `mcpServerStatus/list` detail modes can carry nullable `pluginId`,
+`httpOrigin`, `serverInfo`, `serverCapabilities` and `toolListMeta` in
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/McpServerStatus.ts).
+The origin excludes credentials, path, query and fragment.
+[Codex 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/schema/typescript/v2/McpServerStatus.ts)
+also reports optional `httpUrl`, the full configured HTTP endpoint.
+See [MCP inventory](commands.md) for availability and privacy details.
 
 Thread-scoped web search and reasoning defaults use
 `config.web_search` and `config.model_reasoning_effort`. Start and fork also

@@ -95,6 +95,31 @@ a thread, since a running thread can retain its current policy.
 and optional `OverriddenMetadata`, including the overriding layer and
 effective value. Treat these diagnostics as potentially sensitive.
 
+### Managed policy
+
+`Client.ReadConfigRequirements(ctx)` returns the provider's current
+`*types.ConfigRequirements`, or `nil` when it reports no requirements.
+This read neither installs hooks nor changes runtime settings.
+
+- `AllowManagedHooksOnly`, `AllowedPermissionProfiles`, `DefaultPermissions`,
+  and `FeatureRequirements` describe managed hooks, profiles and features.
+  Check map membership to distinguish a missing flag from explicit `false`.
+- `AllowLocal` stays nil when omitted. Codex defaults to true for older
+  servers. [Codex 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server/README.md#local-codex-policy)
+  rejects new sessions and unloaded resumes when false. Already loaded
+  sessions and saved history reads can remain available.
+- An empty `AllowedModelProviders` slice permits no inference. A nil slice
+  means the provider omitted the field or returned null.
+
+The provider decides what can run. Neither an omitted constraint nor a
+reported profile guarantees access or readiness. Runtime control discovery
+still filters approval and sandbox choices using the existing allowlists.
+
+`Raw` preserves all fields inside `requirements`, including unknown keys
+and explicit nulls. It excludes response metadata such as
+`supportsIndependentSpeedModes`. Treat it as sensitive, read-only evidence.
+Do not log it or replay it as configuration.
+
 ### Persist the sandbox default with `Client.SetSandbox`
 
 ```go
@@ -189,6 +214,19 @@ rows can share a name while reporting distinct environment IDs. Each
 `RuntimeStatus` and `ToolsError`. A tool catalog can contain cached tools
 while the connection is unavailable. An inventory request can also start
 a dormant server if the provider needs a live connection to answer.
+
+Both MCP list methods also expose optional `PluginID` and `HTTPOrigin`.
+The origin describes the endpoint without authenticating the server.
+`HTTPURL` can include a sensitive path or query. Read it only when exact
+endpoint identification is necessary. Never log it or the raw metadata.
+
+`ServerInfo`, `ServerCapabilities` and `ToolListMeta` are owned JSON bytes.
+An omitted field is nil. JSON `null` means unavailable, while `{}` in
+`ServerCapabilities` means an initialized server advertised an empty set.
+Use the reported capabilities separately from the tool catalog and its
+first-page metadata. The SDK omits these three fields and `HTTPURL` when
+encoding a status as JSON.
+
 `ListModels` returns an error with nil inventory if a page fails, a cursor
 repeats, or the 100-page bound is exceeded.
 
