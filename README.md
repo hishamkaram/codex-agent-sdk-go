@@ -27,6 +27,7 @@ Codex's app-server exposes a JSON-RPC 2.0 protocol over stdio — bidirectional,
 | Sandbox modes: read-only, workspace-write, danger-full-access | ✅ |
 | Approval policies: untrusted, on-failure, on-request, granular, never | ✅ |
 | Approval callback (server-initiated request → caller decides) | ✅ |
+| [Isolated reviewer](docs/thread-options.md#isolated-reviewer) with standalone text functions | Experimental, gated on the connected CLI schema and positive readback |
 | MCP server config (stdio + streamable HTTP) | ✅ |
 | JSON-schema structured output | ✅ |
 | Typed errors with `Is*()` helpers | ✅ |

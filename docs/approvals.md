@@ -11,6 +11,11 @@ for `types.ItemGuardianApprovalReviewStarted` and
 review IDs. A reviewer snapshot or the absence of a callback alone cannot
 establish how an individual action was reviewed.
 
+`item/tool/call` invokes only an explicitly registered
+[isolated reviewer function](thread-options.md#isolated-reviewer). It
+never reaches `ApprovalCallback`, even on an ordinary or unknown thread.
+Both callback types share the same bounded worker and reentry rules.
+
 ## The callback
 
 ```go

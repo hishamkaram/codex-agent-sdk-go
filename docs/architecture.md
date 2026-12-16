@@ -211,6 +211,15 @@ buffers. An overflow, undecodable frame, failed thread notification parse, or
 unexpected source close yields a terminal gap for affected subscribers.
 Intentional client shutdown closes subscriptions normally.
 
+[Isolated reviewer](thread-options.md#isolated-reviewer) starts use a
+separate [request and readback](../internal/threadconfig/reviewer.go).
+The session registers only a fresh, verified ID. Its handle keeps an immutable
+function table. The execution record grants callbacks to a dispatched text
+turn and revokes them on cancellation, lost ownership, completion or close.
+The ordered dispatcher captures that exact thread and turn binding before
+queuing the call. [Reviewer callbacks](../internal/session/approval/reviewer.go)
+reuse the bounded worker, denial lane and serialized reply writer.
+
 ## Turn execution
 
 A `Client` serializes runs, inline reviews, and compaction by provider thread
@@ -255,7 +264,7 @@ the active turn. A failed partial stdin frame closes the connection.
 | `Client.SubscribeThreadEvents` | Yes; each subscription is FIFO and independently bounded |
 | `Client.{ListBackgroundTerminals, TerminateBackgroundTerminal, CleanBackgroundTerminals, InterruptThreadTurn}` | Yes |
 | `Client.Close` | Yes (idempotent) |
-| `ApprovalCallback` invocation | Serialized per Client — one request at a time |
+| `ApprovalCallback` and `ReviewerCallback` invocation | Serialized together per Client — one request at a time |
 
 LineWriter owns one cancellable slot for each complete stdin frame, including replies
 to server requests.

@@ -52,6 +52,7 @@ type Record struct {
 }
 
 type Operation struct {
+	reviewer  *reviewerTurn
 	wireID    string
 	kind      Kind
 	events    chan types.ThreadEvent
@@ -89,6 +90,9 @@ func (e *Record) Close() {
 	if !e.closed.CompareAndSwap(false, true) {
 		return
 	}
+	if e.op != nil {
+		e.op.stopReviewer()
+	}
 	close(e.done)
 	if sub := e.compactSub.Swap(nil); sub != nil {
 		close(*sub)
@@ -96,6 +100,9 @@ func (e *Record) Close() {
 }
 
 func (e *Record) signalLocked() {
+	if op := e.op; op != nil && (!e.private || op.complete || op.cleaning) {
+		op.stopReviewer()
+	}
 	close(e.changed)
 	e.changed = make(chan struct{})
 }
@@ -368,6 +375,7 @@ func (e *Record) consumeDone(op *Operation) {
 
 func (e *Record) releaseLocked(op *Operation) {
 	if e.op == op && op.complete && !op.consuming && !op.cleaning {
+		op.stopReviewer()
 		e.op = nil
 	}
 }

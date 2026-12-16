@@ -12,11 +12,12 @@ import (
 // PendingActivity and Unconfirmed are called in the writer guard. They must
 // not call user code or acquire another execution or registry lock.
 type Wire struct {
-	PostGuarded     func(context.Context, string, any, func(context.Context) error) (*jsonrpc.PendingResponse, error)
-	PendingActivity func() (bool, error)
-	Interrupt       func(context.Context, string, string) error
-	Unconfirmed     func(string) error
-	Warn            func(string)
+	ReviewerFunctions map[string]types.ReviewerCallback
+	PostGuarded       func(context.Context, string, any, func(context.Context) error) (*jsonrpc.PendingResponse, error)
+	PendingActivity   func() (bool, error)
+	Interrupt         func(context.Context, string, string) error
+	Unconfirmed       func(string) error
+	Warn              func(string)
 }
 
 func (t *Record) Begin(ctx context.Context, threadID string, kind Kind, streamed bool, method string, params any, wire Wire) (*Operation, jsonrpc.Response, error) {
@@ -53,6 +54,13 @@ func (t *Record) markDispatch(ctx context.Context, op *Operation, wire Wire) err
 	defer t.mu.Unlock()
 	if err := t.checkDispatchLocked(ctx, op.wireID, t.op == op, wire); err != nil {
 		return err
+	}
+	if wire.ReviewerFunctions != nil && op.kind == Turn {
+		if !t.private {
+			return types.ErrReviewerUnverified
+		}
+		turn, cancel := context.WithCancel(ctx)
+		op.reviewer = &reviewerTurn{ctx: turn, cancel: cancel, functions: wire.ReviewerFunctions}
 	}
 	op.dispatched = true
 	return nil

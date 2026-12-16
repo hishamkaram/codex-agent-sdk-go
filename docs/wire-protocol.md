@@ -36,6 +36,8 @@ field names preferred in this order: flat > nested.
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
 | `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.StartThread` |
+| `thread/start` (isolated, experimental) | `{isolatedDynamicTools:true,ephemeral:true,environments:[],baseInstructions,developerInstructions,dynamicTools,model?,sandbox?,approvalPolicy?}` | `{isolatedDynamicTools:true,thread:{id,ephemeral:true,…},…}` | [`Client.StartIsolatedReviewer`](thread-options.md#isolated-reviewer) |
+| `thread/unsubscribe` | `{threadId}` | `{status}` | Cleanup after rejected reviewer readback with a clear, unregistered ID |
 | `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
 | `thread/list` | `{limit?,cursor?,…}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreads`, `Client.ListThreadsPage` |
 | `thread/read` | `{threadId,includeTurns?}` | `{thread}` | `Client.ReadThread`, `Client.GetThreadMessages` |
@@ -327,6 +329,23 @@ closes subscriptions without a gap. For registered threads, local turn state
 is updated before the event is published to client-wide subscribers.
 
 ## Server-initiated requests (approvals)
+
+### Dynamic reviewer calls
+
+The experimental `item/tool/call` method has a separate contract. The
+[0.179.0-alpha.2 protocol](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.2/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+requires a fresh verified reviewer. The SDK accepts nonblank `threadId`,
+`turnId`, `callId`, `tool` and empty object `arguments`. Namespace must be
+absent or null. An absent, null or `"structuredContent"` result-format hint
+allows text replies. Other hints fail closed.
+
+A successful reply echoes the **envelope ID** and carries
+`{"contentItems":[{"type":"inputText","text":"…"}],"success":true}` as
+its result. Rejections carry `{"contentItems":[],"success":false}` when
+the connection can receive a reply. The SDK never responds to this method
+with an approval decision.
+
+### Approval requests
 
 These are REQUESTS (with `id`), not notifications. The client MUST
 respond. The SDK dispatches to `ApprovalCallback` and sends the encoded

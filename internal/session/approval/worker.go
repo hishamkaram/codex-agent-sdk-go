@@ -33,6 +33,8 @@ type Options struct {
 	Logger *sdklog.Logger
 	// Callback is read by the dispatcher when it captures a request.
 	Callback func() types.ApprovalCallback
+	// ResolveReviewer binds a call in dispatcher order to the current reviewer turn.
+	ResolveReviewer func(types.ReviewerCall) (context.Context, types.ReviewerCallback)
 	// Available reports whether the session can still receive a reply.
 	Available func() bool
 }
@@ -79,6 +81,7 @@ func (w *Worker) Wait() {
 }
 
 type approvalJob struct {
+	reviewer *reviewerJob
 	wire     jsonrpc.ServerRequest
 	request  types.ApprovalRequest
 	contract types.ApprovalRequest
@@ -90,6 +93,10 @@ type approvalJob struct {
 // validation are bound to provider information before user code mutates it.
 func (w *Worker) prepare(sreq jsonrpc.ServerRequest) approvalJob {
 	job := approvalJob{wire: sreq}
+	if sreq.Method == events.ReviewerCallMethod {
+		job.reviewer = w.prepareReviewer(sreq)
+		return job
+	}
 	req, err := events.ParseApprovalRequest(sreq.Method, sreq.Params)
 	if err != nil {
 		w.options.Logger.Warn("parse server-request failed", zap.String("method", sreq.Method))
@@ -177,6 +184,10 @@ func (w *Worker) runCallbacks(ctx context.Context) {
 }
 
 func (w *Worker) complete(ctx context.Context, job approvalJob) {
+	if job.reviewer != nil {
+		w.completeReviewer(ctx, job)
+		return
+	}
 	var decision types.ApprovalDecision
 	if job.parseErr == nil {
 		decision = job.callback(ctx, job.request)
@@ -195,18 +206,25 @@ func (w *Worker) complete(ctx context.Context, job approvalJob) {
 
 func (w *Worker) reply(ctx context.Context, job approvalJob, decision types.ApprovalDecision) {
 	var result any
-	if job.parseErr == nil {
+	if job.reviewer != nil {
+		result = events.ReviewerFailure()
+	} else if job.parseErr == nil {
 		var err error
 		result, err = events.EncodeApprovalDecision(job.contract, decision)
 		if err != nil {
 			w.options.Logger.Warn("invalid approval decision; denying", zap.String("method", job.wire.Method), zap.Error(err))
 		}
 	}
+	_ = w.sendReply(ctx, job, result)
+}
+
+func (w *Worker) sendReply(ctx context.Context, job approvalJob, result any) error {
 	replyCtx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	err := w.demux.RespondServerRequestContext(replyCtx, job.wire.ID, result, job.parseErr)
 	if err != nil && ctx.Err() == nil && w.options.Available() && !errors.Is(err, jsonrpc.ErrClosed) {
-		w.options.Logger.Warn("required approval response could not be delivered; closing connection", zap.String("method", job.wire.Method), zap.Error(err))
+		w.options.Logger.Warn("required server response could not be delivered; closing connection", zap.String("method", job.wire.Method), zap.Error(err))
 		w.demux.Abort(err)
 	}
+	return err
 }

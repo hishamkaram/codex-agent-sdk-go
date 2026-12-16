@@ -919,6 +919,9 @@ func serveTurnProgramPeer(dir string, args []string) error {
 		_, err := fmt.Fprintln(os.Stdout, "-s, --sandbox <MODE>\n  [possible values: read-only]\n-a, --ask-for-approval <POLICY>\n  - never: no requests")
 		return err
 	case "app-server":
+		if mode := os.Getenv("SDK_TEST_ISOLATED_REVIEWER"); mode != "" {
+			return serveReviewerPeer(dir, args[1:], mode)
+		}
 		if len(args) > 1 && args[1] == "generate-json-schema" {
 			return generateTurnProgramPeerSchema(dir, args[2:])
 		}

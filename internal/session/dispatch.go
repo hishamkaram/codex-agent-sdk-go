@@ -205,8 +205,9 @@ func (s *Session) IsApprovalReentry(ctx context.Context) bool { return s.approva
 // StartApprovals starts the callback and denial lanes for this dispatcher.
 func (s *Session) StartApprovals(ctx context.Context, demux *jsonrpc.Demux) *approval.Worker {
 	return s.approvals.Start(ctx, demux, approval.Options{
-		Logger:    s.logger,
-		Callback:  func() types.ApprovalCallback { return s.opts.ApprovalCallback },
-		Available: func() bool { return !s.Closed() && s.Connected() },
+		Logger:          s.logger,
+		Callback:        func() types.ApprovalCallback { return s.opts.ApprovalCallback },
+		ResolveReviewer: s.threadRegistry.ResolveReviewer,
+		Available:       func() bool { return !s.Closed() && s.Connected() },
 	})
 }
