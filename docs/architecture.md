@@ -215,7 +215,9 @@ Intentional client shutdown closes subscriptions normally.
 separate [request and readback](../internal/threadconfig/reviewer.go).
 The session registers only a fresh, verified ID. Its handle keeps an immutable
 function table. The execution record grants callbacks to a dispatched text
-turn and revokes them on cancellation, lost ownership, completion or close.
+turn and revokes them on cancellation, lost ownership, start rejection,
+a matching terminal event or close. An unresolved start can still block
+the next turn after the callback grant has ended.
 The ordered dispatcher captures that exact thread and turn binding before
 queuing the call. [Reviewer callbacks](../internal/session/approval/reviewer.go)
 reuse the bounded worker, denial lane and serialized reply writer.

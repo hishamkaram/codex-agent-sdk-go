@@ -100,7 +100,9 @@ func (e *Record) Close() {
 }
 
 func (e *Record) signalLocked() {
-	if op := e.op; op != nil && (!e.private || op.complete || op.cleaning) {
+	// A start error or matching terminal can leave admission fenced while
+	// the reply and notifications are reconciled. Neither permits more calls.
+	if op := e.op; op != nil && (!e.private || op.cleaning || op.uncertain || op.terminalID != "" || op.complete) {
 		op.stopReviewer()
 	}
 	close(e.changed)
