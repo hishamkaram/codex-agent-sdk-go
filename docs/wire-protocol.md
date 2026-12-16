@@ -44,7 +44,7 @@ field names preferred in this order: flat > nested.
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
 | `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |
-| `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
+| `mcpServerStatus/list` | `{cursor?,limit?,threadId?,serverName?,environmentId?,connectorId?,detail?}` | `{data,nextCursor?}` | `Client.ListMCPServerStatus`, `Client.ListMCPServerStatusPage` |
 | `skills/list` | `{cwds?,forceReload?}` | `{data:[{cwd,skills,errors}]}` | `Client.ListSkills`, `Client.ListSkillsWithOptions` |
 | `thread/prepareApprovedPlan` (experimental) | `{threadId,markdown,attachmentPath?}` | `{prompt}` | `Thread.PrepareApprovedPlan` |
 | `turn/start` | `{threadId,input:[{type:"text"|"localImage",…}],outputSchema?,collaborationMode?,effort?}` | `{turn:{id,…}}` | `Thread.RunStreamed` |
@@ -62,6 +62,14 @@ empty wire arrays stay non-nil empty slices, unknown future enum strings are
 preserved, and deprecated `additionalSpeedTiers` and `supportsPersonality` are
 decoded as reported. The provider enforces authorization and runtime capability
 checks.
+
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#mcp-server-capabilities)
+accepts an optional `connectorId` on `mcpServerStatus/list`. Both Codex and
+the SDK keep a tool when either `_meta.connector_id` or `_meta.connectorId`
+matches the requested string exactly. The rule applies to metadata
+reported by Codex. For example, that release
+[removes `connector_id` from custom server tools](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/codex-mcp/src/rmcp_client.rs#L1160-L1191)
+before filtering. Server selection, status fields and cursors are unchanged.
 
 Both `mcpServerStatus/list` detail modes can carry nullable `pluginId`,
 `httpOrigin`, `serverInfo`, `serverCapabilities` and `toolListMeta` in

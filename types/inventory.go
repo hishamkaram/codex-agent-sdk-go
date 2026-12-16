@@ -24,6 +24,10 @@ type MCPServerStatusListOptions struct {
 	ServerName    string                `json:"serverName,omitempty"`
 	EnvironmentID string                `json:"environmentId,omitempty"`
 	Detail        MCPServerStatusDetail `json:"detail,omitempty"`
+	// ConnectorID keeps tools with this exact _meta.connector_id or
+	// _meta.connectorId. Nil leaves tools unfiltered. Repeat it on every page.
+	// This limits discovery only and grants no authority to invoke a tool.
+	ConnectorID *string `json:"connectorId,omitempty"`
 }
 
 // MCPServerStatusListResult is one page of mcpServerStatus/list. A nil

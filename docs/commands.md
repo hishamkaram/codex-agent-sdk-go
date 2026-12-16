@@ -215,6 +215,19 @@ rows can share a name while reporting distinct environment IDs. Each
 while the connection is unavailable. An inventory request can also start
 a dormant server if the provider needs a live connection to answer.
 
+To narrow tool discovery, pass a pointer to a connector ID in
+`MCPServerStatusListOptions.ConnectorID` on each `ListMCPServerStatusPage`
+request. A nil pointer leaves tools unfiltered. A non-nil pointer requires
+an exact string match, including case and whitespace. Servers stay on the
+page even when their tool maps are empty. This filter never changes which
+tools a caller may invoke.
+
+The SDK also checks the returned tool metadata locally because older
+servers can ignore the request field. A successful page does not establish
+native support. If the server rejects the request, the SDK returns the
+error without retrying. See the [wire rules](wire-protocol.md) for the
+metadata keys.
+
 Both MCP list methods also expose optional `PluginID` and `HTTPOrigin`.
 The origin describes the endpoint without authenticating the server.
 `HTTPURL` can include a sensitive path or query. Read it only when exact

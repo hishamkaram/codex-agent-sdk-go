@@ -70,3 +70,20 @@ func TestListSkillsWithOptionsSnapshotsCallerOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListMCPServerStatusPageSnapshotsConnector(t *testing.T) {
+	t.Parallel()
+	id := "finder"
+	send := func(_ context.Context, _, _ string, params any) (json.RawMessage, error) {
+		id = "changed"
+		got, err := json.Marshal(params)
+		if err != nil || string(got) != `{"connectorId":"finder"}` {
+			t.Fatalf("connector changed before send: %s, %v", got, err)
+		}
+		return json.RawMessage(`{"data":[{"name":"shared","tools":{"search":{"_meta":{"connector_id":"finder"}}}}]}`), nil
+	}
+	page, err := ListMCPServerStatusPage(t.Context(), send, &types.MCPServerStatusListOptions{ConnectorID: &id})
+	if err != nil || len(page.Data) != 1 || page.Data[0].Tools["search"] == nil {
+		t.Fatalf("connector changed during request: %v", err)
+	}
+}
