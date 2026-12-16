@@ -37,7 +37,9 @@ field names preferred in this order: flat > nested.
 | `initialized` (notification) | none | — | `Client.Connect` |
 | `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.StartThread` |
 | `thread/resume` | `{threadId,cwd?,approvalsReviewer?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer}` | `Client.ResumeThread` |
-| `thread/list` | `{}` | `{threads:[…]}` | `Client.ListThreads` |
+| `thread/list` | `{limit?,cursor?,…}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreads`, `Client.ListThreadsPage` |
+| `thread/read` | `{threadId,includeTurns?}` | `{thread}` | `Client.ReadThread`, `Client.GetThreadMessages` |
+| `thread/turns/list` | `{threadId,cursor?,limit?,sortDirection?,itemsView?}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreadTurnsPage` |
 | `thread/fork` | `{threadId,…,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
@@ -116,6 +118,52 @@ is reserved for the separate `process/spawn` API and its client-supplied
 `processHandle`. Background-terminal exit is therefore provider-authoritative
 when the thread inventory drains and the corresponding command item reaches a
 terminal lifecycle state.
+
+### Reading one page of turns
+
+Use `Client.ListThreadTurnsPage` to read a long conversation incrementally.
+Each call requests one page. It never resumes a thread, starts work or falls
+back to a full `thread/read`. A limit bounds the number of turns. One large
+turn can still exceed the [frame limit](#framing).
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L6353-L6365)
+defaults to 25 turns and clamps explicit limits to 1–100.
+
+```go
+limit := uint32(10)
+opts := types.ThreadTurnsListOptions{
+    Limit:         &limit,
+    SortDirection: types.SortDirectionDesc,
+    ItemsView:     types.TurnItemsViewNotLoaded,
+}
+page, err := client.ListThreadTurnsPage(ctx, threadID, &opts)
+if err != nil {
+    return err
+}
+if page.NextCursor != nil {
+    opts.Cursor = page.NextCursor // Ready for the next call.
+}
+```
+
+The default order is newest first. Continue with the exact `NextCursor`,
+same thread, direction and view. A nil next cursor ends traversal. To
+reverse, use `BackwardsCursor` with the opposite direction when available.
+The [response contract](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadTurnsListResponse.ts)
+includes the anchor again so a caller can refresh an in-progress turn.
+
+Check the returned `ThreadHistoryTurn.ItemsView` on each row. `notLoaded`
+leaves items intentionally empty, `summary` (the default) returns display
+data, and `full` returns the items available from persisted history.
+An omitted or null view becomes an empty string, meaning unknown. An empty
+items array alone cannot establish completeness.
+
+The SDK keeps independent raw JSON on pages, turns and items. In
+[Codex 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/rollout/src/policy.rs#L300-L334),
+paginated history can replace MCP arguments over 256 KiB with null, shorten
+MCP errors over 64 KiB, and omit widget information when the discarded
+arguments leave account selection ambiguous. These omissions cannot rule
+out a call, error or account context. [Experimental summary metadata](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L2027-L2040)
+stays in the raw turn when present. No metadata request is made. Keep raw
+history, inputs and attachment paths out of logs.
 
 ## Server-initiated notifications (→ ThreadEvent)
 

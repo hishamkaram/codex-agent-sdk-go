@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/threadhistory"
@@ -50,7 +49,7 @@ func (e *Record) Rollback(ctx context.Context, id string, count int, wire Wire, 
 	if err != nil {
 		return err
 	}
-	if !rollbackMethodRejected("thread/rollback", legacy.Error) {
+	if !threadhistory.MethodRejected("thread/rollback", legacy.Error) {
 		if legacy.Error != nil {
 			return types.NewRPCError(legacy.Error.Code, legacy.Error.Message, legacy.Error.Data)
 		}
@@ -92,16 +91,8 @@ func (e *Record) Rollback(ctx context.Context, id string, count int, wire Wire, 
 	return nil
 }
 
-// The two cases are definitive pre-dispatch rejections. A broad
-// Invalid request, cancellation, or unexpected reply cannot prove that.
-func rollbackMethodRejected(method string, err *jsonrpc.RPCError) bool {
-	unknownVariant := "Invalid request: unknown variant `" + method + "`"
-	return err != nil && (err.Code == -32601 || (err.Code == -32600 &&
-		(err.Message == unknownVariant || strings.HasPrefix(err.Message, unknownVariant+", expected "))))
-}
-
 func revertDefinitelyRejected(err *jsonrpc.RPCError) bool {
-	if rollbackMethodRejected("thread/revert", err) {
+	if threadhistory.MethodRejected("thread/revert", err) {
 		return true
 	}
 	// The runtime rejects these unsupported storage modes before shutdown

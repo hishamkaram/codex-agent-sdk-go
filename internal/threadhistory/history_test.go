@@ -276,3 +276,20 @@ func TestReadThreadTurnAttribution(t *testing.T) {
 		}
 	}
 }
+
+func TestListThreadTurnsPageOwnsRawReply(t *testing.T) {
+	t.Parallel()
+	const reply = `{ "data": [], "nextCursor": null, "future": true }`
+	raw := json.RawMessage(reply)
+	send := func(context.Context, string, any) (jsonrpc.Response, error) {
+		return jsonrpc.Response{Result: raw}, nil
+	}
+	page, err := ListThreadTurnsPage(t.Context(), send, "T", &types.ThreadTurnsListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if page.Turns == nil || len(page.Turns) != 0 || page.NextCursor != nil || page.BackwardsCursor != nil || string(page.Raw) != reply {
+		t.Fatalf("empty page=%+v", page)
+	}
+}

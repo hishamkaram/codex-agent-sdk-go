@@ -105,19 +105,44 @@ func parseThreadRecord(raw json.RawMessage) (types.ThreadRecord, error) {
 	}, nil
 }
 
-func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
-	var row struct {
-		ID           string            `json:"id"`
-		RootTurnID   string            `json:"rootTurnId"`
-		ClientTurnID string            `json:"clientTurnId"`
-		Status       string            `json:"status"`
-		StartedAt    historyTimestamp  `json:"startedAt"`
-		CompletedAt  historyTimestamp  `json:"completedAt"`
-		Items        []json.RawMessage `json:"items"`
+type historyTurnRow struct {
+	ID           string              `json:"id"`
+	RootTurnID   string              `json:"rootTurnId"`
+	ClientTurnID string              `json:"clientTurnId"`
+	Status       string              `json:"status"`
+	Error        historyTurnError    `json:"error"`
+	ItemsView    types.TurnItemsView `json:"itemsView"`
+	StartedAt    historyTimestamp    `json:"startedAt"`
+	CompletedAt  historyTimestamp    `json:"completedAt"`
+	Items        []json.RawMessage   `json:"items"`
+}
+
+// Accept plain messages as well as the native TurnError object.
+type historyTurnError string
+
+func (message *historyTurnError) UnmarshalJSON(raw []byte) error {
+	if len(raw) == 0 || raw[0] != '{' {
+		return json.Unmarshal(raw, (*string)(message))
 	}
+	var detail struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &detail); err != nil {
+		return err
+	}
+	*message = historyTurnError(detail.Message)
+	return nil
+}
+
+func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
+	var row historyTurnRow
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return types.ThreadHistoryTurn{}, types.NewJSONDecodeError(string(raw), err)
 	}
+	return row.project(raw)
+}
+
+func (row *historyTurnRow) project(raw json.RawMessage) (types.ThreadHistoryTurn, error) {
 	items := make([]types.ThreadHistoryItem, 0, len(row.Items))
 	for _, itemRaw := range row.Items {
 		var probe struct {
@@ -138,6 +163,8 @@ func parseThreadHistoryTurn(raw json.RawMessage) (types.ThreadHistoryTurn, error
 		RootTurnID:   row.RootTurnID,
 		ClientTurnID: row.ClientTurnID,
 		Status:       row.Status,
+		Error:        string(row.Error),
+		ItemsView:    row.ItemsView,
 		StartedAt:    string(row.StartedAt),
 		CompletedAt:  string(row.CompletedAt),
 		Items:        items,

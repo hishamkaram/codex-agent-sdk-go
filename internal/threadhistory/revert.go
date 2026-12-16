@@ -6,17 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
-
-const listRollbackTurnsMethod = "thread/turns/list"
-
-type rollbackListParams struct {
-	ThreadID      string `json:"threadId"`
-	SortDirection string `json:"sortDirection"`
-	ItemsView     string `json:"itemsView"`
-	Limit         int    `json:"limit"`
-	Cursor        string `json:"cursor,omitempty"`
-}
 
 type rollbackListPage struct {
 	Data []struct {
@@ -33,11 +25,15 @@ func RollbackBoundary(ctx context.Context, send Send, threadID string, count int
 	if count < 1 {
 		return "", errors.New("rollback requires a positive turn count")
 	}
-	params := rollbackListParams{ThreadID: threadID, SortDirection: "desc", ItemsView: "notLoaded"}
+	params := turnsListParams{ThreadID: threadID}
+	params.SortDirection = types.SortDirectionDesc
+	params.ItemsView = types.TurnItemsViewNotLoaded
 	seenCursors := make(map[string]struct{})
 	seenTurns := make(map[string]struct{})
 	for found := 0; ; {
-		params.Limit = min(count-found, pageLimit)
+		// The remaining count is positive and the page cap is 100.
+		limit := uint32(min(count-found, pageLimit))
+		params.Limit = &limit
 		page, err := readRollbackTurns(ctx, send, params, seenTurns)
 		if err != nil {
 			return "", err
@@ -53,24 +49,24 @@ func RollbackBoundary(ctx context.Context, send Send, threadID string, count int
 			return "", errors.New("thread/turns/list pagination did not advance")
 		}
 		seenCursors[page.NextCursor] = struct{}{}
-		params.Cursor = page.NextCursor
+		params.Cursor = &page.NextCursor
 	}
 }
 
-func readRollbackTurns(ctx context.Context, send Send, params rollbackListParams, seenTurns map[string]struct{}) (rollbackListPage, error) {
-	response, err := send(ctx, listRollbackTurnsMethod, params)
+func readRollbackTurns(ctx context.Context, send Send, params turnsListParams, seenTurns map[string]struct{}) (rollbackListPage, error) {
+	response, err := send(ctx, listTurnsMethod, params)
 	if err != nil {
-		return rollbackListPage{}, fmt.Errorf("%s: %w", listRollbackTurnsMethod, err)
+		return rollbackListPage{}, fmt.Errorf("%s: %w", listTurnsMethod, err)
 	}
 	if response.Error != nil {
 		wire := response.Error
-		return rollbackListPage{}, threadHistoryRPCError(listRollbackTurnsMethod, params.ThreadID, wire.Code, wire.Message, wire.Data)
+		return rollbackListPage{}, threadHistoryRPCError(listTurnsMethod, params.ThreadID, wire.Code, wire.Message, wire.Data)
 	}
 	var page rollbackListPage
 	if err := json.Unmarshal(response.Result, &page); err != nil {
-		return rollbackListPage{}, fmt.Errorf("decode %s: %w", listRollbackTurnsMethod, err)
+		return rollbackListPage{}, fmt.Errorf("decode %s: %w", listTurnsMethod, err)
 	}
-	if page.Data == nil || len(page.Data) > params.Limit {
+	if page.Data == nil || params.Limit == nil || len(page.Data) > int(*params.Limit) {
 		return rollbackListPage{}, errors.New("thread/turns/list returned an invalid data page")
 	}
 	for _, turn := range page.Data {
