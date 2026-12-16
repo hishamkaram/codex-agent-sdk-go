@@ -20,6 +20,20 @@ func (c *Client) ReadThread(ctx context.Context, threadID string, opts *types.Th
 	return threadhistory.ReadThread(ctx, c.session.Demux().Send, threadID, opts)
 }
 
+// ListThreadTurnsPage requests one page of turns for the given thread.
+// The limit counts turns. A single turn can still exceed the frame size.
+// A running turn can appear. This read never resumes the thread or falls
+// back to full history.
+func (c *Client) ListThreadTurnsPage(ctx context.Context, threadID string, opts *types.ThreadTurnsListOptions) (*types.ThreadTurnsPage, error) {
+	if c.session.Closed() {
+		return nil, fmt.Errorf("codex.Client.ListThreadTurnsPage: %w", types.ErrClientClosed)
+	}
+	if !c.session.Connected() {
+		return nil, fmt.Errorf("codex.Client.ListThreadTurnsPage: %w", types.ErrClientNotConnected)
+	}
+	return threadhistory.ListThreadTurnsPage(ctx, c.session.Demux().Send, threadID, opts)
+}
+
 // ListThreadsPage returns a page of persisted thread metadata via thread/list.
 func (c *Client) ListThreadsPage(ctx context.Context, opts *types.ThreadListOptions) (*types.ThreadListPage, error) {
 	if c.session.Closed() {

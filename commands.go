@@ -52,13 +52,22 @@ func (c *Client) ListModelsPage(ctx context.Context, opts *types.ModelListOption
 	return commands.ListModelsPage(ctx, c.sendRaw, opts)
 }
 
-// ListExperimentalFeatures returns every feature flag the user can
-// toggle via SetExperimentalFeature (Batch 3). Each row carries the
-// current Enabled state, DefaultEnabled, and lifecycle Stage.
-//
-// Read-only. Maps to the data source for slash command /experimental.
+// ErrExperimentalFeaturePagination indicates a repeated cursor or a feature
+// inventory that exceeds the SDK's pagination bound.
+var ErrExperimentalFeaturePagination = errors.New("codex experimental feature pagination invalid")
+
+// ListExperimentalFeatures returns the global feature inventory in server
+// order. It follows up to 100 pages and returns nil data if any page fails.
+// Use ListExperimentalFeaturesPage to request a loaded thread's configuration.
 func (c *Client) ListExperimentalFeatures(ctx context.Context) ([]types.ExperimentalFeature, error) {
-	return commands.ListExperimentalFeatures(ctx, c.sendRaw)
+	return commands.ListExperimentalFeatures(ctx, c.sendRaw, ErrExperimentalFeaturePagination)
+}
+
+// ListExperimentalFeaturesPage requests one page. Pass the previous NextCursor
+// and the same ThreadID and Limit to continue. Older providers may reject or
+// ignore ThreadID. The response does not confirm which scope was applied.
+func (c *Client) ListExperimentalFeaturesPage(ctx context.Context, opts *types.ExperimentalFeatureListOptions) (*types.ExperimentalFeatureListResult, error) {
+	return commands.ListExperimentalFeaturesPage(ctx, c.sendRaw, opts)
 }
 
 // ListMCPServerStatus returns the first page of the runtime state of configured

@@ -157,16 +157,22 @@ type ModelUpgradeInfo struct {
 	MigrationMarkdown string  `json:"migrationMarkdown,omitempty"`
 }
 
-// ExperimentalFeatureListResult is the response of
-// `experimentalFeature/list`. Each row describes one feature flag the
-// user can toggle via `experimentalFeature/enablement/set` (the
-// programmatic equivalent of TUI `/experimental`).
-//
-// Wire shape (verified live):
-//
-//	{"data": [<ExperimentalFeature>, ...]}
+// ExperimentalFeatureListOptions requests one page of experimental features.
+type ExperimentalFeatureListOptions struct {
+	// Cursor is the previous NextCursor. Keep even an empty string unchanged.
+	Cursor *string `json:"cursor,omitempty"`
+	// Limit requests a page size. Nil leaves the size to the provider.
+	Limit *uint32 `json:"limit,omitempty"`
+	// ThreadID requests enablement from a loaded thread's refreshed config.
+	// Empty requests the global inventory. Older providers may ignore this field.
+	ThreadID string `json:"threadId,omitempty"`
+}
+
+// ExperimentalFeatureListResult is one page from experimentalFeature/list.
 type ExperimentalFeatureListResult struct {
 	Data []ExperimentalFeature `json:"data"`
+	// NextCursor is nil on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
 // ExperimentalFeature is one entry in experimentalFeature/list.
@@ -181,8 +187,8 @@ type ExperimentalFeature struct {
 	DisplayName  *string `json:"displayName,omitempty"`
 	Description  *string `json:"description,omitempty"`
 	Announcement *string `json:"announcement,omitempty"`
-	// Enabled is the current effective value (after merging
-	// session/user/system config).
+	// Enabled is the configured value reported by the provider.
+	// It does not grant permission to use the feature.
 	Enabled bool `json:"enabled"`
 	// DefaultEnabled is what the feature defaults to when the user
 	// has not overridden it.

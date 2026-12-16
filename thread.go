@@ -22,6 +22,7 @@ type Thread struct {
 	// cwd is the working directory snapshot published with this handle.
 	cwd               string
 	approvalsReviewer types.ApprovalsReviewer
+	serviceTier       types.ServiceTier
 
 	record *threadexec.Record
 }
@@ -42,6 +43,10 @@ func (t *Thread) Cwd() string { return t.cwd }
 // ApprovalsReviewer returns the provider's reviewer at start, fork, or resume.
 // Empty means unavailable. Later settings changes do not update this snapshot.
 func (t *Thread) ApprovalsReviewer() types.ApprovalsReviewer { return t.approvalsReviewer }
+
+// ServiceTier returns the start, fork or resume reply's tier snapshot.
+// Later turns and settings changes do not update this handle.
+func (t *Thread) ServiceTier() types.ServiceTier { return t.serviceTier }
 
 // validateThreadWebSearchMode checks managed constraints before Codex can
 // substitute its own allowed mode for the SDK's requested mode.
@@ -205,6 +210,7 @@ func (c *Client) threadFromHandle(handle session.ThreadHandle) *Thread {
 	return &Thread{
 		client: c, id: handle.ID, model: handle.Model, record: handle.Record,
 		cwd: handle.Settings.Cwd, approvalsReviewer: handle.Settings.ApprovalsReviewer,
+		serviceTier: handle.Settings.ServiceTier,
 	}
 }
 

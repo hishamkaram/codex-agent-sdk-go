@@ -389,6 +389,10 @@ const (
 
 // ThreadOptions overrides per-thread defaults for StartThread and ForkThread.
 type ThreadOptions struct {
+	// ServiceTier selects a persistent tier on start or fork. Omit it to
+	// leave selection to the provider.
+	ServiceTier ServiceTier
+
 	Model          string
 	Cwd            string
 	Sandbox        SandboxMode
@@ -425,6 +429,9 @@ type ThreadOptions struct {
 // has not been loaded. Codex may retain the settings of a thread it rejoins.
 // Omitted options use the configured SDK defaults or saved server settings.
 type ResumeOptions struct {
+	// ServiceTier overrides the saved tier. Omit it to preserve server settings.
+	ServiceTier ServiceTier
+
 	// ApprovalsReviewer explicitly overrides the reviewer on resume.
 	// Empty leaves the saved settings to the provider.
 	ApprovalsReviewer ApprovalsReviewer
@@ -436,6 +443,13 @@ type ResumeOptions struct {
 // RunOptions overrides per-turn knobs when calling Thread.Run or
 // Thread.RunStreamed.
 type RunOptions struct {
+	// ServiceTier requests a tier for this and subsequent turns.
+	ServiceTier ServiceTier
+
+	// ServiceTierForTurn overrides the tier for a new turn only. It does
+	// not change a turn being steered or the persistent ServiceTier.
+	ServiceTierForTurn ServiceTier
+
 	// ParentTurnID identifies the turn that delegated this work. Leave nil
 	// for direct user input. Use nonblank UTF-8 IDs exactly as supplied.
 	ParentTurnID *string
@@ -547,6 +561,43 @@ type ThreadListPage struct {
 	Raw             json.RawMessage
 }
 
+// SortDirection orders turns on a history page.
+type SortDirection string
+
+const (
+	SortDirectionAsc  SortDirection = "asc"
+	SortDirectionDesc SortDirection = "desc"
+)
+
+// TurnItemsView describes how much item detail a history turn contains.
+// An empty response value means the provider did not report the view.
+type TurnItemsView string
+
+const (
+	TurnItemsViewNotLoaded TurnItemsView = "notLoaded"
+	TurnItemsViewSummary   TurnItemsView = "summary"
+	TurnItemsViewFull      TurnItemsView = "full"
+)
+
+// ThreadTurnsListOptions selects one page for Client.ListThreadTurnsPage.
+// Nil pointers and empty enums use provider defaults (descending, summary).
+type ThreadTurnsListOptions struct {
+	Cursor        *string       `json:"cursor,omitempty"`
+	Limit         *uint32       `json:"limit,omitempty"`
+	SortDirection SortDirection `json:"sortDirection,omitempty"`
+	ItemsView     TurnItemsView `json:"itemsView,omitempty"`
+}
+
+// ThreadTurnsPage is one provider-ordered page of turns. Pass NextCursor
+// unchanged to continue, or BackwardsCursor with the opposite sort direction
+// to include the anchor again. A nil cursor is unavailable.
+type ThreadTurnsPage struct {
+	Turns           []ThreadHistoryTurn
+	NextCursor      *string
+	BackwardsCursor *string
+	Raw             json.RawMessage
+}
+
 // ThreadReadOptions configures Client.ReadThread.
 type ThreadReadOptions struct {
 	IncludeTurns bool
@@ -574,12 +625,16 @@ type ThreadRecord struct {
 	Raw       json.RawMessage
 }
 
-// ThreadHistoryTurn is one persisted turn returned by thread/read.
+// ThreadHistoryTurn is one turn returned by thread/read or thread/turns/list.
+// Check ItemsView before interpreting empty Items. Raw retains the provider's
+// projection, including any additional error or metadata fields.
 type ThreadHistoryTurn struct {
 	ID           string
 	RootTurnID   string // First turn in the chain, empty if unknown.
 	ClientTurnID string // Optional provider correlation metadata, empty if unknown.
 	Status       string
+	Error        string // Provider-reported turn error message when available.
+	ItemsView    TurnItemsView
 	StartedAt    string
 	CompletedAt  string
 	Items        []ThreadHistoryItem

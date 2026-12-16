@@ -16,7 +16,7 @@ public options, events and errors and imports no SDK internals.
   evidence and runs the callback and denial lanes.
 - [threadexec](../internal/threadexec) owns the canonical thread registry, execution records, and operation lifetimes.
 - [threadconfig](../internal/threadconfig) builds thread and turn requests and
-  checks workspace policy and reviewer routing in thread replies.
+  checks workspace policy, reviewer routing and service tiers in thread replies.
 - [commands](../internal/commands) owns provider command payloads, reply decoding,
   and command-specific pagination.
 - [threadhistory](../internal/threadhistory) owns persisted history request and
@@ -76,7 +76,7 @@ go test -race -short . -run 'TestClient_ApprovalCallback|TestFileApprovalOrdered
 
 ```bash
 go test -race -short ./types ./internal/events ./internal/threadhistory
-go test -race -short . -run 'TestClient_ThreadRun|TestReadThreadAndMessages|TestListThreadsPage'
+go test -race -short . -run 'TestClient_ThreadRun|TestReadThreadAndMessages|TestListThreadsPage|TestListThreadTurnsPage|TestThreadRollback'
 ```
 
 #### Transport and capability probes
@@ -112,7 +112,7 @@ affected paths.
   overrides so the server can restore saved workspace-write policy. The
   [policy readback check](../internal/threadconfig/workspace_write.go) verifies requested workspace
   options. For all three methods, the [settings check](../internal/threadconfig/settings.go)
-  verifies explicit reviewer choices and projects the handle snapshot before
+  verifies explicit reviewer and tier choices and projects the snapshot before
   registration. A rejected resume still reconciles observed activity with
   the execution registry. Fork identifies the parent
   with `threadId` and registers the child under its own ID. See
@@ -145,10 +145,15 @@ Read-only history APIs:
 - `Client.ListThreadsPage(ctx, opts)` exposes app-server pagination and
   filters (`limit`, `cursor`, archived, cwd, search, sorting, source, and
   provider filters).
-- `Client.ReadThread(ctx, threadID, opts)` calls `thread/read` and can
-  request persisted turns with `IncludeTurns`.
-- `Client.GetThreadMessages(ctx, threadID, opts)` extracts user and
-  assistant messages from `thread/read includeTurns`.
+- `Client.ListThreadTurnsPage(ctx, threadID, opts)` reads one
+  [page of turns](wire-protocol.md#reading-one-page-of-turns) via
+  `thread/turns/list`. It can include an in-progress turn. Rollback shares
+  the request shape and separately checks terminal status, count, unique
+  IDs and cursor progress before any revert.
+- `Client.ReadThread(ctx, threadID, opts)` calls `thread/read` and requests
+  the entire saved history when `IncludeTurns` is true.
+- `Client.GetThreadMessages(ctx, threadID, opts)` reads that full history
+  before applying offset and limit locally to user and assistant messages.
 - Thread, turn, item, and list records keep raw JSON for schema drift.
 
 Mutating / turn-consuming APIs:
@@ -171,7 +176,7 @@ Provider files touched:
 Drift guard:
 
 - The vendored app-server schema covers `thread/read`,
-  paged/filterable `thread/list`, and turn item shapes. Tests parse mock
+  paged/filterable `thread/list`, `thread/turns/list`, and turn item shapes. Tests parse mock
   JSON-RPC fixtures and preserve raw fields so new app-server keys do not
   become data loss.
 
@@ -232,7 +237,7 @@ the active turn. A failed partial stdin frame closes the connection.
 
 | Call | Safe from multiple goroutines? |
 |---|---|
-| `Client.{StartThread, ResumeThread, ListThreads, ListThreadsPage, ReadThread, GetThreadMessages, ForkThread, ArchiveThread}` | Yes |
+| `Client.{StartThread, ResumeThread, ListThreads, ListThreadsPage, ListThreadTurnsPage, ReadThread, GetThreadMessages, ForkThread, ArchiveThread}` | Yes |
 | `Thread.Run` / `Thread.RunStreamed` on the SAME thread | Serialized by provider thread ID across handles |
 | `Thread.Run` / `Thread.RunStreamed` on DIFFERENT threads of one Client | Yes — they share the dispatcher but have independent operation streams |
 | `Thread.Interrupt` | Yes |

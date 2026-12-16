@@ -247,3 +247,21 @@ Codex 0.172.0 binary:
 CODEX_SDK_0172_CLI=/absolute/path/to/codex \
   GOWORK=off go test -tags=integration -count=1 ./tests -run '^TestCodex0172SkillInventoryAndReload$' -v
 ```
+
+## Codex 0.177.3 service tiers
+
+`TestCodex01773ServiceTier` requires an authenticated ChatGPT account using
+the OpenAI provider. Opt in only when authorized to consume two standard
+turns. The test uses a temporary working directory, checks native reset
+normalization and the provider catalog, requests standard speed and
+checks the loaded thread's tier after each turn. It archives the persisted
+test thread. It does not request an accelerated tier or verify billing.
+
+```bash
+CODEX_SDK_0177_3_CLI=/absolute/path/to/codex \
+CODEX_SDK_LIVE_STANDARD_TURNS=1 \
+go test -tags=integration -count=1 -run '^TestCodex01773ServiceTier$' -v .
+```
+
+Independent fake-peer tests cover distinct IDs, per-turn scope, old peers
+and rejected lifecycle overrides. See [service tiers](../docs/thread-options.md#service-tiers).

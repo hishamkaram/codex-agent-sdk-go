@@ -69,3 +69,36 @@ func TestListModelsAndPageProjectCapabilityMetadata(t *testing.T) {
 	assertThreadConfigJSON(t, wire[2].Params, `{}`)
 	assertThreadConfigJSON(t, wire[3].Params, `{"cursor":"cap /+ page-2=="}`)
 }
+
+func TestListModelsProviderServiceTiers(t *testing.T) {
+	t.Parallel()
+	c, peer := setupMockClient(t, types.NewCodexOptions(), func(req jsonrpc.Request) jsonrpc.Response {
+		var params types.ModelListOptions
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return jsonrpc.Response{ID: req.ID, Error: &jsonrpc.RPCError{Code: -32602, Message: "bad params"}}
+		}
+		result := `{"data":[{"id":"shared","serviceTiers":[],"supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}`
+		if params.ModelProvider == "provider-B" {
+			result = `{"data":[{"id":"shared","serviceTiers":[{"id":"custom-tier","name":"Custom","description":"Provider tier"}],"supportedReasoningEfforts":[{"reasoningEffort":"custom-effort"}]}]}`
+		}
+		return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(result)}
+	})
+	read := func(provider string) types.ModelInfo {
+		t.Helper()
+		page, err := c.ListModelsPage(t.Context(), &types.ModelListOptions{ModelProvider: provider})
+		if err != nil || len(page.Data) != 1 || len(page.Data[0].SupportedReasoningEfforts) != 1 {
+			t.Fatalf("provider %q: %+v, %v", provider, page, err)
+		}
+		return page.Data[0]
+	}
+	first := read("provider-A")
+	second := read("provider-B")
+	if first.ServiceTiers == nil || len(first.ServiceTiers) != 0 || first.SupportedReasoningEfforts[0].ReasoningEffort != "medium" ||
+		len(second.ServiceTiers) != 1 || second.ServiceTiers[0].ID != "custom-tier" || second.SupportedReasoningEfforts[0].ReasoningEffort != "custom-effort" {
+		t.Fatal("model inventory synthesized a tier or mixed provider capabilities")
+	}
+	wire := observedThreadRequests(t, peer)
+	assertThreadRequestMethods(t, wire, "model/list", "model/list")
+	assertThreadConfigJSON(t, wire[0].Params, `{"modelProvider":"provider-A"}`)
+	assertThreadConfigJSON(t, wire[1].Params, `{"modelProvider":"provider-B"}`)
+}

@@ -76,7 +76,7 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		return CreationRequest{}, err
 	}
 
-	requested := Settings{Cwd: cwd, ApprovalsReviewer: opts.ApprovalsReviewer}
+	requested := Settings{Cwd: cwd, ApprovalsReviewer: opts.ApprovalsReviewer, ServiceTier: opts.ServiceTier}
 	params, err := requested.params()
 	if err != nil {
 		return CreationRequest{}, err
@@ -121,7 +121,7 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 	}, nil
 }
 
-// Readback checks workspace policy and reviewer routing before registration.
+// Readback checks workspace policy and thread settings before registration.
 func (r CreationRequest) Readback(result json.RawMessage, id string) (Settings, error) {
 	if r.workspaceWrite == nil {
 		return r.requested.readback(result, id, DecodeResponseCwd(result, r.requested.Cwd))
@@ -161,12 +161,12 @@ type ResumeRequest struct {
 	ReasoningEffort string
 }
 
-// BuildResume leaves saved reviewer routing alone unless explicitly overridden.
+// BuildResume preserves saved reviewers and service tiers unless explicitly overridden.
 func BuildResume(defaults *types.CodexOptions, threadID string, opts *types.ResumeOptions) (ResumeRequest, error) {
 	if opts == nil {
 		opts = &types.ResumeOptions{}
 	}
-	requested := Settings{Cwd: opts.Cwd, ApprovalsReviewer: opts.ApprovalsReviewer}
+	requested := Settings{Cwd: opts.Cwd, ApprovalsReviewer: opts.ApprovalsReviewer, ServiceTier: opts.ServiceTier}
 	params, err := requested.params()
 	if err != nil {
 		return ResumeRequest{}, err

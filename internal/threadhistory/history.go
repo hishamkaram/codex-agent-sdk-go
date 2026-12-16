@@ -128,6 +128,15 @@ func buildThreadListParams(opts *types.ThreadListOptions) map[string]any {
 	return params
 }
 
+// MethodRejected identifies definitive pre-dispatch rejections of a history
+// RPC. A broad invalid request, cancellation, or unexpected reply cannot prove
+// that the method was rejected before mutation.
+func MethodRejected(method string, err *jsonrpc.RPCError) bool {
+	unknownVariant := "Invalid request: unknown variant `" + method + "`"
+	return err != nil && (err.Code == -32601 || (err.Code == -32600 &&
+		(err.Message == unknownVariant || strings.HasPrefix(err.Message, unknownVariant+", expected "))))
+}
+
 func threadHistoryRPCError(method, threadID string, code int, message string, data []byte) error {
 	lower := strings.ToLower(message)
 	switch {

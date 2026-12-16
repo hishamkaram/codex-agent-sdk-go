@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -210,5 +211,33 @@ func assertStringsEqual(t *testing.T, label string, got, want []string) {
 		if got[i] != want[i] {
 			t.Fatalf("%s = %#v, want %#v", label, got, want)
 		}
+	}
+}
+
+func TestServiceTierForTurnCompatibility(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		version       transport.SemVer
+		known, reject bool
+	}{
+		{"old", transport.SemVer{Minor: 150, Patch: 1}, true, true},
+		{"first stable", transport.SemVer{Minor: 151}, true, false},
+		{"unknown", transport.SemVer{}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			session := &Session{}
+			session.cliCompatibility.Store(&cliCompatibilityState{version: tc.version, known: tc.known})
+			err := session.ValidateServiceTierForTurn()
+			var unsupported *types.UnsupportedTurnServiceTierError
+			if tc.reject {
+				if !errors.As(err, &unsupported) || unsupported.CLIVersion != "0.150.1" {
+					t.Fatalf("expected version error, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

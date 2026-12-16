@@ -68,6 +68,11 @@ func (t *Thread) runStreamed(ctx context.Context, prompt string, opts *types.Run
 		}
 		return nil, nil, fmt.Errorf("codex.Thread.RunStreamed: turn/start: %w", types.ErrThreadClosed)
 	}
+	if opts != nil && opts.ServiceTierForTurn.IsSet() {
+		if tierErr := t.client.session.ValidateServiceTierForTurn(); tierErr != nil {
+			return nil, nil, fmt.Errorf("codex.Thread.RunStreamed: turn/start: %w", tierErr)
+		}
+	}
 	if opts != nil && opts.CyberAccessProgram != nil {
 		if validationErr := t.client.requireTurnProgram(ctx, *opts.CyberAccessProgram); validationErr != nil {
 			return nil, nil, validationErr

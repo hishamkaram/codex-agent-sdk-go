@@ -134,14 +134,48 @@ configuration value and thread options to choose per-thread enforcement. An
 overridden write returns `ErrSandboxConfigOverridden`. The configuration
 file may already contain the requested value.
 
-### `/experimental` → `Client.SetExperimentalFeature(s)` (+ `ListExperimentalFeatures`)
+### `/experimental` → `Client.ListExperimentalFeatures` and `Client.ListExperimentalFeaturesPage`
+
+`ListExperimentalFeatures(ctx)` reads the global inventory in server order.
+It follows up to 100 pages. A failed page returns an error and no partial
+data. Use `errors.Is(err, codex.ErrExperimentalFeaturePagination)` to detect
+a repeated cursor or an inventory exceeding the page limit.
 
 ```go
-feats, _ := client.ListExperimentalFeatures(ctx)
-for _, f := range feats {
+features, err := client.ListExperimentalFeatures(ctx)
+if err != nil { return err }
+for _, f := range features {
     fmt.Printf("%s: enabled=%v stage=%s\n", f.Name, f.Enabled, f.Stage)
 }
+```
 
+For a loaded thread, request one page at a time. On
+[Codex 0.174.0](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/typescript/v2/ExperimentalFeatureListParams.ts),
+`ThreadID` asks the provider to refresh the thread's configuration, including
+project-local settings. Keep the same thread and limit on subsequent calls.
+Only a nil cursor ends the list. An empty page or empty cursor can have a
+continuation.
+
+```go
+limit := uint32(10)
+opts := &types.ExperimentalFeatureListOptions{ThreadID: thread.ID(), Limit: &limit}
+page, err := client.ListExperimentalFeaturesPage(ctx, opts)
+if err != nil { return err }
+if page.NextCursor != nil {
+    opts.Cursor = page.NextCursor
+    // Pass opts to ListExperimentalFeaturesPage for the next page.
+}
+```
+
+Older providers can reject or ignore `threadId`. The SDK returns provider
+errors without retrying globally. A successful response does not confirm
+that the thread filter was applied. A missing feature leaves support
+unknown. Neither schema presence nor `Enabled` establishes authorization or
+runtime availability.
+
+#### Change enablement with `Client.SetExperimentalFeature(s)`
+
+```go
 // Single feature:
 _ = client.SetExperimentalFeature(ctx, "tool_search", true)
 
