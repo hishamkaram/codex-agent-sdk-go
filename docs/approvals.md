@@ -1,10 +1,15 @@
 # Approvals
 
-The codex agent sandboxes side effects. When the model wants to do
-something the sandbox/approval policy doesn't auto-approve, the server
-sends an `item/*/requestApproval` server-initiated request. The SDK
-dispatches it to your registered callback; your decision becomes the
-response.
+The sandbox limits side effects. Approval policy determines when a review
+is needed. The [thread reviewer](thread-options.md#approval-reviewer)
+selects where the server routes review. Your SDK callback can decide only
+requests that reach this client, such as `item/*/requestApproval`.
+
+The server can handle automatic review itself. To observe that path, look
+for `types.ItemGuardianApprovalReviewStarted` and
+`types.ItemGuardianApprovalReviewCompleted` with matching thread, turn and
+review IDs. A reviewer snapshot or the absence of a callback alone cannot
+establish how an individual action was reviewed.
 
 ## The callback
 
@@ -13,9 +18,8 @@ type ApprovalCallback func(ctx context.Context, req ApprovalRequest) ApprovalDec
 ```
 
 Register via `CodexOptions.WithApprovalCallback`. If no callback is
-registered, the SDK uses `DefaultDenyApprovalCallback` — every request
-is denied. This is a safer default than silent auto-approve; if your
-use-case is "auto-approve everything", you must say so explicitly.
+registered, the SDK uses `DefaultDenyApprovalCallback` to deny each
+approval request it receives.
 
 Callbacks run in a single FIFO worker per Client. The dispatcher keeps
 processing notifications while a decision is pending. When the bounded queue

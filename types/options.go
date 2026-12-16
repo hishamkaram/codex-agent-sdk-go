@@ -400,6 +400,10 @@ type ThreadOptions struct {
 	WebSearchMode   WebSearchMode
 	ReasoningEffort string
 
+	// ApprovalsReviewer requests a reviewer for this start or fork only.
+	// Empty leaves selection to the provider.
+	ApprovalsReviewer ApprovalsReviewer
+
 	// ThreadSource classifies this new conversation. The empty string omits
 	// classification and leaves the server's default in effect.
 	ThreadSource string
@@ -421,9 +425,12 @@ type ThreadOptions struct {
 // has not been loaded. Codex may retain the settings of a thread it rejoins.
 // Omitted options use the configured SDK defaults or saved server settings.
 type ResumeOptions struct {
-	Cwd             string
-	WebSearchMode   WebSearchMode
-	ReasoningEffort string
+	// ApprovalsReviewer explicitly overrides the reviewer on resume.
+	// Empty leaves the saved settings to the provider.
+	ApprovalsReviewer ApprovalsReviewer
+	Cwd               string
+	WebSearchMode     WebSearchMode
+	ReasoningEffort   string
 }
 
 // RunOptions overrides per-turn knobs when calling Thread.Run or

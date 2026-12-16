@@ -15,10 +15,10 @@ import (
 // ThreadHandle carries the provider's metadata and the canonical execution
 // record already registered for the thread.
 type ThreadHandle struct {
-	ID     string
-	Model  string
-	Cwd    string
-	Record *threadexec.Record
+	ID       string
+	Model    string
+	Settings threadconfig.Settings
+	Record   *threadexec.Record
 }
 
 // StartThread dispatches a prepared creation request and registers its result.
@@ -38,18 +38,18 @@ func (s *Session) StartThread(ctx context.Context, request threadconfig.Creation
 	if err != nil {
 		return ThreadHandle{}, err
 	}
-	cwd, err := request.ResponseCwd(resp.Result, id)
+	settings, err := request.Readback(resp.Result, id)
 	if err != nil {
 		return ThreadHandle{}, fmt.Errorf("codex.Client.StartThread: %w", err)
 	}
 	record := threadexec.NewRecord(true)
-	return s.registerThread(id, extractThreadModel(resp.Result), cwd, record), nil
+	return s.registerThread(id, extractThreadModel(resp.Result), settings, record), nil
 }
 
 // ResumeThread observes a provisional record before dispatch and reconciles
 // provider activity before publishing the resumed handle.
-func (s *Session) ResumeThread(ctx context.Context, requestedID string, params map[string]any, requestedCwd, reasoningEffort string) (ThreadHandle, error) {
-	params, err := s.hooks.ThreadParams(params)
+func (s *Session) ResumeThread(ctx context.Context, requestedID string, request threadconfig.ResumeRequest) (ThreadHandle, error) {
+	params, err := s.hooks.ThreadParams(request.Params)
 	if err != nil {
 		return ThreadHandle{}, fmt.Errorf("codex.Client.ResumeThread: %w", err)
 	}
@@ -75,12 +75,12 @@ func (s *Session) ResumeThread(ctx context.Context, requestedID string, params m
 	record := threadexec.NewRecord(false)
 	status, statusThreadID := record.SeedExternalActivity(resp.Result)
 	idleProof.reconcile(status, statusThreadID, reportedID, observationID)
-	if policyErr := threadconfig.VerifyResumeReasoningEffort(resp.Result, id, reasoningEffort); policyErr != nil {
+	settings, policyErr := request.Readback(resp.Result, id)
+	if policyErr != nil {
 		s.Threads().ReconcileRejectedResume(id, record)
 		return ThreadHandle{}, fmt.Errorf("codex.Client.ResumeThread: %w", policyErr)
 	}
-	cwd := threadconfig.DecodeResponseCwd(resp.Result, requestedCwd)
-	return s.registerThread(id, extractThreadModel(resp.Result), cwd, record), nil
+	return s.registerThread(id, extractThreadModel(resp.Result), settings, record), nil
 }
 
 // ForkThread dispatches a prepared fork request and registers the child.
@@ -103,13 +103,13 @@ func (s *Session) ForkThread(ctx context.Context, sourceID string, request threa
 	if newID == sourceID {
 		return ThreadHandle{}, nil, fmt.Errorf("codex.Client.ForkThread: provider returned the source thread as its child")
 	}
-	cwd, err := request.ResponseCwd(resp.Result, newID)
+	settings, err := request.Readback(resp.Result, newID)
 	if err != nil {
 		return ThreadHandle{}, nil, fmt.Errorf("codex.Client.ForkThread: %w", err)
 	}
 	record := threadexec.NewRecord(false)
 	record.SeedExternalActivity(resp.Result)
-	handle := s.registerThread(newID, extractThreadModel(resp.Result), cwd, record)
+	handle := s.registerThread(newID, extractThreadModel(resp.Result), settings, record)
 	return handle, &types.ForkResult{SourceThreadID: sourceID, NewThreadID: newID}, nil
 }
 
@@ -136,12 +136,12 @@ func extractThreadModel(result json.RawMessage) string {
 	return shape.Model
 }
 
-func (s *Session) registerThread(id, model, cwd string, record *threadexec.Record) ThreadHandle {
+func (s *Session) registerThread(id, model string, settings threadconfig.Settings, record *threadexec.Record) ThreadHandle {
 	return ThreadHandle{
-		ID:     id,
-		Model:  model,
-		Cwd:    cwd,
-		Record: s.Threads().Register(id, record, s.Connected),
+		ID:       id,
+		Model:    model,
+		Settings: settings,
+		Record:   s.Threads().Register(id, record, s.Connected),
 	}
 }
 

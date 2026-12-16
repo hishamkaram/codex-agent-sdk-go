@@ -35,10 +35,10 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.StartThread` |
-| `thread/resume` | `{threadId,cwd?,config?}` | `{thread:{id,…},model}` | `Client.ResumeThread` |
+| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.StartThread` |
+| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer}` | `Client.ResumeThread` |
 | `thread/list` | `{}` | `{threads:[…]}` | `Client.ListThreads` |
-| `thread/fork` | `{threadId,…,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox}` | `Client.ForkThread` |
+| `thread/fork` | `{threadId,…,approvalsReviewer?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
@@ -85,6 +85,11 @@ support `config.sandbox_workspace_write.network_access` and
 `config.sandbox_workspace_write.writable_roots`. Resume omits the
 workspace-write object so the server can restore saved policy. See
 [thread configuration](thread-options.md) for option precedence and reply checks.
+
+Start, fork and resume use top-level `approvalsReviewer` in both directions.
+The SDK omits the field unless explicitly set and verifies any explicit
+selection against the reply. See [approval reviewer](thread-options.md#approval-reviewer)
+for accepted values, aliases and legacy peers.
 
 `approvalPolicy` is a wire union. Ordinary policies are JSON strings
 (`"untrusted"`, `"on-failure"`, `"on-request"`, `"never"`). Granular is

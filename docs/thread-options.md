@@ -27,6 +27,37 @@ Use nonblank UTF-8 strings. Omit both for direct input. A peer may ignore
 these options. See [delegated turn attribution](wire-protocol.md#delegated-turn-attribution)
 for confirmation, steering and compatibility.
 
+## Approval reviewer
+
+Set `ThreadOptions.ApprovalsReviewer` for start or fork and
+`ResumeOptions.ApprovalsReviewer` to override a saved selection. Leaving it
+empty lets the server choose or restore the reviewer. The SDK sets no
+reviewer default and leaves global configuration alone. Managed restrictions
+still apply.
+
+- `types.ApprovalsReviewerUser` requests manual review. See the
+  [callback example](../examples/with_approvals/main.go).
+- `types.ApprovalsReviewerAutoReview` requests native automatic review.
+  `types.ApprovalsReviewerGuardianSubagent` is its legacy alias. Codex
+  0.174.0 and 0.175.0 returned `auto_review` for `guardian_subagent` in
+  authenticated start checks. The SDK accepts either spelling for that
+  selection and preserves the reported spelling.
+
+`Thread.ApprovalsReviewer()` is the start, fork or resume reply's snapshot.
+It preserves future strings. An empty value means unknown, including an
+older peer's missing field. For an explicit choice the SDK requires a
+matching reply before returning a handle. A loaded thread can keep its
+existing settings on resume. If the reply differs or cannot confirm the
+choice, use `errors.As` with `*types.ThreadReviewerMismatchError`. Its
+`ThreadID` identifies the provider thread, which may already exist. The SDK
+does not retry. A provider rejection remains a provider error.
+
+Later changes do not update earlier handles. Observe
+`thread/settings/updated` separately through
+`types.ThreadSettingsUpdated.ThreadSettings` when available. Live reviewer
+tracking and per-turn selection are outside this API. See
+[approvals](approvals.md) for the scope of callback decisions.
+
 ## Web search and reasoning
 
 Use `WithWebSearchMode` and `WithReasoningEffort` for client defaults. Both `ThreadOptions` and `ResumeOptions` can supply a different value. Use a fresh app-server connection for a persisted thread when applying resume overrides. Codex 0.171.0 can rejoin an already loaded thread and keep its existing settings. If the resume reply reports a different reasoning effort, the SDK returns `*types.ThreadResumeSettingsMismatchError`. The reply has no web-search readback. For an SDK-specified reasoning effort, the SDK reads the thread's model before resuming and supplies that model in the request. If the peer cannot report a model, the SDK returns an error before resuming.

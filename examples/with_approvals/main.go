@@ -72,7 +72,9 @@ func run() error {
 		}
 	}()
 
-	thread, err := client.StartThread(ctx, nil)
+	thread, err := client.StartThread(ctx, &types.ThreadOptions{
+		ApprovalsReviewer: types.ApprovalsReviewerUser,
+	})
 	if err != nil {
 		return err
 	}
