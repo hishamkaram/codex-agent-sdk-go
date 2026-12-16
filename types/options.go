@@ -389,6 +389,11 @@ const (
 
 // ThreadOptions overrides per-thread defaults for StartThread and ForkThread.
 type ThreadOptions struct {
+	// VerifyPolicy requires start or fork to confirm the sent sandbox mode
+	// and approval policy before returning a handle. Explicit workspace
+	// roots and network access are always checked.
+	VerifyPolicy bool
+
 	// ServiceTier selects a persistent tier on start or fork. Omit it to
 	// leave selection to the provider.
 	ServiceTier ServiceTier

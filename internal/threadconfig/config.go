@@ -51,6 +51,7 @@ func buildThreadConfig(opts threadConfigOverrides) map[string]any {
 type CreationRequest struct {
 	Params              map[string]any
 	requested           Settings
+	policy              creationPolicy
 	workspaceWrite      *workspaceWriteSettings
 	WebSearchMode       types.WebSearchMode
 	MCPStartupReadiness types.MCPStartupReadiness
@@ -70,8 +71,12 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 		// relative spelling again would resolve it a second time.
 		cwd = cmp.Or(cwd, appServerCwd, defaults.DefaultCwd)
 	}
-	sandbox := cmp.Or(opts.Sandbox, defaults.DefaultSandbox)
-	workspaceWrite, err := resolveWorkspaceWrite(sandbox, opts)
+	policy := creationPolicy{
+		sandbox:  cmp.Or(opts.Sandbox, defaults.DefaultSandbox),
+		approval: cmp.Or(opts.ApprovalPolicy, defaults.DefaultApprovalPolicy),
+		strict:   opts.VerifyPolicy,
+	}
+	workspaceWrite, err := resolveWorkspaceWrite(policy.sandbox, opts)
 	if err != nil {
 		return CreationRequest{}, err
 	}
@@ -84,11 +89,8 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 	if model := cmp.Or(opts.Model, defaults.DefaultModel); model != "" {
 		params["model"] = model
 	}
-	if sandbox != "" {
-		params["sandbox"] = string(sandbox)
-	}
-	if policy := cmp.Or(opts.ApprovalPolicy, defaults.DefaultApprovalPolicy); policy != "" {
-		params["approvalPolicy"] = EncodeApprovalPolicy(policy)
+	if policyErr := policy.apply(params); policyErr != nil {
+		return CreationRequest{}, policyErr
 	}
 	if opts.ThreadSource != "" {
 		params["threadSource"] = opts.ThreadSource
@@ -115,6 +117,7 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 	return CreationRequest{
 		Params:              params,
 		requested:           requested,
+		policy:              policy,
 		workspaceWrite:      workspaceWrite,
 		WebSearchMode:       overrides.webSearchMode,
 		MCPStartupReadiness: firstMCPStartupReadiness(servers),
@@ -123,14 +126,25 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 
 // Readback checks workspace policy and thread settings before registration.
 func (r CreationRequest) Readback(result json.RawMessage, id string) (Settings, error) {
-	if r.workspaceWrite == nil {
-		return r.requested.readback(result, id, DecodeResponseCwd(result, r.requested.Cwd))
-	}
-	cwd, err := verifyWorkspaceWrite(result, id, r.requested.Cwd, r.workspaceWrite)
+	cwd, err := r.responseCwd(result, id)
 	if err != nil {
 		return Settings{}, err
 	}
-	return r.requested.readback(result, id, cwd)
+	reported, err := r.requested.readback(result, id, cwd)
+	if err != nil {
+		return Settings{}, err
+	}
+	if err := r.policy.verify(id, reported.Policy); err != nil {
+		return Settings{}, err
+	}
+	return reported, nil
+}
+
+func (r CreationRequest) responseCwd(result json.RawMessage, id string) (string, error) {
+	if r.workspaceWrite != nil {
+		return verifyWorkspaceWrite(result, id, r.requested.Cwd, r.workspaceWrite)
+	}
+	return DecodeResponseCwd(result, r.requested.Cwd), nil
 }
 
 // DecodeResponseCwd projects the provider's top-level cwd for a thread handle.

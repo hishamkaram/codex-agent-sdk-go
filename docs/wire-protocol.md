@@ -35,12 +35,12 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.StartThread` |
-| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
+| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.StartThread` |
+| `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
 | `thread/list` | `{limit?,cursor?,…}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreads`, `Client.ListThreadsPage` |
 | `thread/read` | `{threadId,includeTurns?}` | `{thread}` | `Client.ReadThread`, `Client.GetThreadMessages` |
 | `thread/turns/list` | `{threadId,cursor?,limit?,sortDirection?,itemsView?}` | `{data,nextCursor?,backwardsCursor?}` | `Client.ListThreadTurnsPage` |
-| `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
+| `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
@@ -94,9 +94,23 @@ The SDK omits the field unless explicitly set and verifies any explicit
 selection against the reply. See [approval reviewer](thread-options.md#approval-reviewer)
 for accepted values, aliases and legacy peers.
 
-`approvalPolicy` is a wire union. Ordinary policies are JSON strings
-(`"untrusted"`, `"on-failure"`, `"on-request"`, `"never"`). Granular is
-sent as:
+### Thread policy readback
+
+Start, fork and resume report top-level `sandbox` and `approvalPolicy`.
+Resume sends neither option. The SDK's [opt-in creation check](thread-options.md#sandbox-and-approval-snapshots)
+requires an exact supported [Codex 0.177.4 sandbox shape](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/schema/typescript/v2/SandboxPolicy.ts).
+
+| Sent mode | Reply `type` | Other required fields |
+| --- | --- | --- |
+| `read-only` | `readOnly` | Boolean `networkAccess` |
+| `workspace-write` | `workspaceWrite` | Absolute `writableRoots` array and booleans `networkAccess`, `excludeTmpdirEnvVar`, `excludeSlashTmp` |
+| `danger-full-access` | `dangerFullAccess` | None |
+
+`externalSandbox` has no matching request mode. Unknown members,
+case variants and aliases cannot confirm a policy. Strict approval
+matching accepts exact scalar `"untrusted"`, `"on-request"` and `"never"`.
+Legacy `"on-failure"` has no strict mapping. `ApprovalGranular` sends
+the following object when supported by the peer.
 
 ```json
 {
@@ -107,6 +121,13 @@ sent as:
   }
 }
 ```
+
+The response must match all three flags. Codex [defaults the optional
+`skill_approval` and `request_permissions` flags to false](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server-protocol/src/protocol/v2/shared.rs#L229-L244).
+Strict matching accepts omitted or false for those two flags. A scalar
+`"granular"` cannot confirm structured settings.
+
+### Background terminals
 
 Background terminal methods require the experimental app-server capability.
 Callers must use `DiscoverRuntimeFeatures` and require each schema-proven

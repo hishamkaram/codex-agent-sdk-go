@@ -16,7 +16,7 @@ public options, events and errors and imports no SDK internals.
   evidence and runs the callback and denial lanes.
 - [threadexec](../internal/threadexec) owns the canonical thread registry, execution records, and operation lifetimes.
 - [threadconfig](../internal/threadconfig) builds thread and turn requests and
-  checks workspace policy, reviewer routing and service tiers in thread replies.
+  checks sandbox, approval, workspace, reviewer and tier settings in thread replies.
 - [commands](../internal/commands) owns provider command payloads, reply decoding,
   and command-specific pagination.
 - [threadhistory](../internal/threadhistory) owns persisted history request and
@@ -61,7 +61,8 @@ go test -race -short . -run 'Test(Client_.*Connect|Client_Close|SubscribeThreadE
 #### Threads and turn controls
 
 ```bash
-go test -race -short ./internal/threadexec
+go test -race -short ./internal/threadexec ./internal/threadconfig
+go test -race -short . -run TestThreadPolicy
 go test -race -short . -run 'Test(Client_StartThreadAndRun|Thread_Interrupt|Thread_ActiveTurnID|BuildThreadStartParams|TerminateBackgroundTerminalAndInterruptThreadTurn)'
 ```
 
@@ -110,11 +111,14 @@ affected paths.
   combines defaults and per-call options into a fresh request. Start and fork
   share MCP and workspace-write configuration. Resume uses only its supported
   overrides so the server can restore saved workspace-write policy. The
-  [policy readback check](../internal/threadconfig/workspace_write.go) verifies requested workspace
-  options. For all three methods, the [settings check](../internal/threadconfig/settings.go)
-  verifies explicit reviewer and tier choices and projects the snapshot before
-  registration. A rejected resume still reconciles observed activity with
-  the execution registry. Fork identifies the parent
+  [workspace check](../internal/threadconfig/workspace_write.go) always verifies
+  explicit roots and network access. The [creation policy check](../internal/threadconfig/policy.go)
+  optionally verifies sandbox mode and approval policy. For all three methods,
+  the [settings check](../internal/threadconfig/settings.go) verifies explicit
+  reviewer and tier choices and captures the provider's policy before
+  registration. Each handle returns defensive copies of that snapshot.
+  A rejected resume still reconciles observed activity with the execution
+  registry. Fork identifies the parent
   with `threadId` and registers the child under its own ID. See
   [thread configuration](thread-options.md).
 - **Usage.** Streaming usage preserves provider snapshots. The ordered

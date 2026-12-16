@@ -23,6 +23,7 @@ type Thread struct {
 	cwd               string
 	approvalsReviewer types.ApprovalsReviewer
 	serviceTier       types.ServiceTier
+	policy            threadconfig.Policy
 
 	record *threadexec.Record
 }
@@ -47,6 +48,11 @@ func (t *Thread) ApprovalsReviewer() types.ApprovalsReviewer { return t.approval
 // ServiceTier returns the start, fork or resume reply's tier snapshot.
 // Later turns and settings changes do not update this handle.
 func (t *Thread) ServiceTier() types.ServiceTier { return t.serviceTier }
+
+// Policy returns a defensive copy of the provider's reported sandbox and
+// approval policy at start, fork or resume. Later changes are not tracked.
+// The snapshot cannot establish operating system enforcement.
+func (t *Thread) Policy() types.ThreadPolicy { return t.policy.Snapshot() }
 
 // validateThreadWebSearchMode checks managed constraints before Codex can
 // substitute its own allowed mode for the SDK's requested mode.
@@ -211,6 +217,7 @@ func (c *Client) threadFromHandle(handle session.ThreadHandle) *Thread {
 		client: c, id: handle.ID, model: handle.Model, record: handle.Record,
 		cwd: handle.Settings.Cwd, approvalsReviewer: handle.Settings.ApprovalsReviewer,
 		serviceTier: handle.Settings.ServiceTier,
+		policy:      handle.Settings.Policy,
 	}
 }
 
