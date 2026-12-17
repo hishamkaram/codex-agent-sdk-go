@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -161,10 +162,14 @@ func (c *Client) ReadRateLimits(ctx context.Context) (*types.RateLimitsReadResul
 // the call fails instead of requesting the default provider's limits.
 func (c *Client) ReadRateLimitsForThread(ctx context.Context, threadID string) (*types.RateLimitsReadResult, error) {
 	return commands.ReadRateLimitsForThread(ctx, c.sendRaw, threadID, func(ctx context.Context) error {
-		return c.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+		// First use can generate the full stable schema while the loaded
+		// thread is still starting its services. Bound that work separately
+		// from standalone feature discovery, respecting shorter caller deadlines.
+		const rateLimitSchemaTimeout = 30 * time.Second
+		return c.session.RequireSchema(ctx, runtimeprobe.SchemaFeature{
 			Method: commands.RateLimitsReadMethod, Name: "rate-limit threadId", Stable: true,
 			Supported: runtimeprobe.SupportsThreadRateLimits,
-		})
+		}, ErrRuntimeControlsUnsupported, rateLimitSchemaTimeout)
 	})
 }
 

@@ -232,6 +232,7 @@ Use `client.ReadRateLimitsForThread(ctx, thread.ID())` to select the provider
 of a thread loaded on this connection. The result covers the whole account.
 This requires the stable `threadId` field introduced in Codex 0.175.0.
 The SDK checks the running executable's generated schema on first use.
+That proof has a 30-second limit. A shorter caller deadline takes precedence.
 Use a native CLI on Linux with readable `/proc/<pid>/exe` for that proof.
 An unsupported selector fails with `codex.ErrRuntimeControlsUnsupported`.
 A rejected thread or unavailable provider returns the provider error. Neither

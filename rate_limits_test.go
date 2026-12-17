@@ -30,6 +30,12 @@ func generateRateLimitsPeerSchema(dir, out string) error {
 	if err := appendPeerLog(filepath.Join(dir, "schema-calls"), "stable\n"); err != nil {
 		return err
 	}
+	if _, err := os.Stat(filepath.Join(dir, "slow-rate-schema")); err == nil {
+		// Model schema generation under load beyond the five-second discovery budget.
+		time.Sleep(6 * time.Second)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	v2 := filepath.Join(out, "v2")
 	if err := os.MkdirAll(v2, 0o700); err != nil {
 		return err
@@ -135,6 +141,84 @@ func TestReadRateLimitsForThreadRequiresScopeProof(t *testing.T) {
 			}
 			if calls := approvedPlanPeerCalls(t, fixture, "account/rateLimits/read"); len(calls) != 0 {
 				t.Fatalf("sent unproved request or fallback: %s", calls)
+			}
+		})
+	}
+}
+
+func TestReadRateLimitsForThreadSlowProof(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"schema takes longer than discovery", nil},
+		{"earlier caller deadline", context.DeadlineExceeded},
+		{"caller cancellation", context.Canceled},
+		{"client close", types.ErrClientClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, fixture := connectRateLimitsPeer(t, rateLimitsPeerSchema)
+			slow := filepath.Join(filepath.Dir(fixture.executable), "slow-rate-schema")
+			if err := os.WriteFile(slow, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			watchdog, stop := context.WithTimeout(t.Context(), 15*time.Second)
+			defer stop()
+			ctx, cancel := context.WithCancel(watchdog)
+			defer cancel()
+			if errors.Is(tc.want, context.DeadlineExceeded) {
+				var deadlineCancel context.CancelFunc
+				ctx, deadlineCancel = context.WithTimeout(ctx, 2*time.Second)
+				defer deadlineCancel()
+			}
+			result := make(chan error, 1)
+			go func() {
+				response, err := c.ReadRateLimitsForThread(ctx, "t1")
+				if err == nil && (response == nil || response.RateLimits == nil || response.RateLimits.LimitID != "fixture-provider") {
+					err = errors.New("missing scoped snapshot")
+				}
+				result <- err
+			}()
+			waitForSchemaProbe(t, watchdog, fixture.probes, "stable")
+			switch {
+			case errors.Is(tc.want, context.Canceled):
+				cancel()
+			case errors.Is(tc.want, types.ErrClientClosed):
+				if err := c.Close(watchdog); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("slow proof error: got %v, want %v", err, tc.want)
+				}
+			case <-watchdog.Done():
+				t.Fatal("slow proof did not return")
+			}
+			calls := approvedPlanPeerCalls(t, fixture, "account/rateLimits/read")
+			if tc.want == nil {
+				if len(calls) != 1 || string(calls[0]) != "{\"threadId\":\"t1\"}" {
+					t.Fatalf("unexpected scoped read: %s", calls)
+				}
+				return
+			}
+			if len(calls) != 0 {
+				t.Fatalf("read despite interrupted proof: %s", calls)
+			}
+			if errors.Is(tc.want, types.ErrClientClosed) {
+				return
+			}
+			if err := os.Remove(slow); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.ReadRateLimitsForThread(watchdog, "t1"); err != nil {
+				t.Fatalf("fresh proof after interruption: %v", err)
+			}
+			if probes := readSchemaProbeCount(t, fixture.probes, "stable"); probes != 2 {
+				t.Fatalf("interrupted proof cached, got %d probes", probes)
 			}
 		})
 	}

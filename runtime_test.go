@@ -759,6 +759,11 @@ func readTurnStartPrograms(t *testing.T, path string) []string {
 
 func readProgramProbeCount(t *testing.T, path string) int {
 	t.Helper()
+	return readSchemaProbeCount(t, path, "experimental")
+}
+
+func readSchemaProbeCount(t *testing.T, path, mode string) int {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
@@ -766,7 +771,7 @@ func readProgramProbeCount(t *testing.T, path string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Count(string(data), "experimental\n")
+	return strings.Count(string(data), mode+"\n")
 }
 
 func TestThreadTurnProgramRejectsRetargetedWrapper(t *testing.T) {
@@ -842,7 +847,7 @@ func TestTurnProgramProbeReportsCancellationOwner(t *testing.T) {
 				_, err := thread.Run(callerCtx, "synthetic probe", &types.RunOptions{CyberAccessProgram: &program})
 				result <- err
 			}()
-			waitForProgramProbe(t, testCtx, fixture.probes)
+			waitForSchemaProbe(t, testCtx, fixture.probes, "experimental")
 			switch {
 			case errors.Is(tc.want, types.ErrClientClosed):
 				if err := client.Close(testCtx); err != nil {
@@ -869,11 +874,11 @@ func TestTurnProgramProbeReportsCancellationOwner(t *testing.T) {
 	}
 }
 
-func waitForProgramProbe(t *testing.T, ctx context.Context, path string) {
+func waitForSchemaProbe(t *testing.T, ctx context.Context, path, mode string) {
 	t.Helper()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	for readProgramProbeCount(t, path) == 0 {
+	for readSchemaProbeCount(t, path, mode) == 0 {
 		select {
 		case <-ctx.Done():
 			t.Fatal("probe did not reach schema generation")
