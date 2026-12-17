@@ -91,7 +91,7 @@ func TestUploadFeedbackWithMissingClassificationDoesNotWarnOrSend(t *testing.T) 
 
 func TestReadRateLimitsMalformedResponses(t *testing.T) {
 	t.Parallel()
-	for _, body := range []string{
+	for i, body := range []string{
 		`null`,
 		`{"rateLimits":{},"ordinaryUsageAllowed":"false"}`,
 		`{"rateLimits":{"spendControlReached":0}}`,
@@ -100,10 +100,17 @@ func TestReadRateLimitsMalformedResponses(t *testing.T) {
 		`{"rateLimitsByLimitId":{"x":{"individualLimit":{"unit":null,"used":"0","limit":"100","remainingPercent":100,"resetsAt":1}}}}`,
 		`{"rateLimitsByLimitId":{"x":null}}`,
 		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":"private"}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":null}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[null]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":"x","status":"active"}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":null,"resetType":"x","status":"active","grantedAt":0}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":null,"status":"active","grantedAt":0}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":"x","grantedAt":0}]}}`,
 	} {
 		send := func(context.Context, string, string, any) (json.RawMessage, error) { return json.RawMessage(body), nil }
 		if got, err := ReadRateLimits(t.Context(), send); got != nil || err == nil || !strings.Contains(err.Error(), "decode response") || strings.Contains(err.Error(), "private") {
-			t.Fatalf("malformed rate limits: %v", err)
+			t.Errorf("malformed rate limits case %d: got result=%t, err=%v", i, got != nil, err)
 		}
 	}
 }

@@ -43,7 +43,7 @@ func TestRateLimitsSpendAndAccountMetadata(t *testing.T) {
         "future":{"individualLimit":{"unit":"future","limit":"12","used":"0","remainingPercent":100,"resetsAt":1}}
       },
       "ordinaryUsageAllowed":false,"accountId":"fixture-account",
-      "rateLimitResetCredits":{"availableCount":3,"credits":[{"id":"a","grantedAt":123,"expiresAt":null,"status":"new-status","resetType":"future-type"}]},
+      "rateLimitResetCredits":{"availableCount":3,"credits":[{"id":"a","grantedAt":123,"expiresAt":null,"title":"test","description":"sample","status":"new-status","resetType":"future-type"}]},
       "rateLimitUpsell":{"banner_id":"fixture"}
     }`
 	var result RateLimitsReadResult
@@ -79,7 +79,13 @@ func TestRateLimitsSpendAndAccountMetadata(t *testing.T) {
 		t.Fatal("account metadata lost")
 	}
 	reset := result.RateLimitResetCredits
-	if reset == nil || reset.AvailableCount != 3 || len(reset.Credits) != 1 || reset.Credits[0].Status != "new-status" || reset.Credits[0].ExpiresAt != nil {
+	if reset == nil || reset.AvailableCount != 3 || len(reset.Credits) != 1 {
+		t.Fatal("reset-credit count must be independent of capped details")
+	}
+	credit := reset.Credits[0]
+	if credit.Status != "new-status" || credit.ResetType != "future-type" || credit.ID != "a" || credit.GrantedAt != 123 ||
+		credit.ExpiresAt != nil || credit.Title == nil || *credit.Title != "test" ||
+		credit.Description == nil || *credit.Description != "sample" {
 		t.Fatal("reset-credit details lost")
 	}
 }
@@ -89,16 +95,18 @@ func TestRateLimitsUnknownAndEmptyMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		input        string
 		detailsKnown bool
+		count        int64
 	}{
-		{`{"rateLimits":{"individualLimit":null},"accountId":null,"ordinaryUsageAllowed":null,"rateLimitResetCredits":{"availableCount":1,"credits":null}}`, false},
-		{`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":0,"credits":[]}}`, true},
+		{`{"rateLimits":{"individualLimit":null},"accountId":null,"ordinaryUsageAllowed":null,"rateLimitResetCredits":{"availableCount":1,"credits":null}}`, false, 1},
+		{`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":0,"credits":[]}}`, true, 0},
 	} {
 		var result RateLimitsReadResult
 		if err := json.Unmarshal([]byte(tc.input), &result); err != nil {
 			t.Fatal(err)
 		}
 		if result.RateLimits == nil || result.RateLimits.IndividualLimit != nil || result.AccountID != nil || result.OrdinaryUsageAllowed != nil ||
-			result.RateLimitResetCredits == nil || (result.RateLimitResetCredits.Credits != nil) != tc.detailsKnown {
+			result.RateLimitResetCredits == nil || result.RateLimitResetCredits.AvailableCount != tc.count ||
+			(result.RateLimitResetCredits.Credits != nil) != tc.detailsKnown {
 			t.Fatal("unavailable and explicit values conflated")
 		}
 	}

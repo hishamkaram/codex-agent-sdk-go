@@ -150,6 +150,23 @@ type RateLimitResetCreditsSummary struct {
 	Credits        []RateLimitResetCredit `json:"credits"`
 }
 
+// UnmarshalJSON distinguishes a reported zero from a missing count.
+// Detail length cannot substitute for the count because providers may cap it.
+func (s *RateLimitResetCreditsSummary) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		AvailableCount *int64                 `json:"availableCount"`
+		Credits        []RateLimitResetCredit `json:"credits"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode rateLimitResetCredits: %w", err)
+	}
+	if wire.AvailableCount == nil {
+		return fmt.Errorf("decode rateLimitResetCredits: missing availableCount")
+	}
+	*s = RateLimitResetCreditsSummary{AvailableCount: *wire.AvailableCount, Credits: wire.Credits}
+	return nil
+}
+
 // RateLimitResetCredit describes one provider reset credit. Times are Unix seconds.
 type RateLimitResetCredit struct {
 	ID          string  `json:"id"`
@@ -159,6 +176,30 @@ type RateLimitResetCredit struct {
 	ExpiresAt   *int64  `json:"expiresAt,omitempty"`
 	Title       *string `json:"title,omitempty"`
 	Description *string `json:"description,omitempty"`
+}
+
+// UnmarshalJSON requires complete detail rows and preserves unknown enum values.
+func (c *RateLimitResetCredit) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		ID          *string `json:"id"`
+		ResetType   *string `json:"resetType"`
+		Status      *string `json:"status"`
+		GrantedAt   *int64  `json:"grantedAt"`
+		ExpiresAt   *int64  `json:"expiresAt"`
+		Title       *string `json:"title"`
+		Description *string `json:"description"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return fmt.Errorf("decode reset credit: %w", err)
+	}
+	if wire.ID == nil || wire.ResetType == nil || wire.Status == nil || wire.GrantedAt == nil {
+		return fmt.Errorf("decode reset credit: missing id, resetType, status or grantedAt")
+	}
+	*c = RateLimitResetCredit{
+		ID: *wire.ID, ResetType: *wire.ResetType, Status: *wire.Status, GrantedAt: *wire.GrantedAt,
+		ExpiresAt: wire.ExpiresAt, Title: wire.Title, Description: wire.Description,
+	}
+	return nil
 }
 
 // Credits is a credit-balance snapshot. Balance is a string because

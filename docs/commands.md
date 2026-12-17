@@ -251,7 +251,8 @@ A nil pointer means unknown. Percentages and reset times cannot establish
 permission to spend or recovery. Rolling `account/rateLimits/updated`
 notifications are sparse. Keep known values when an update omits or nulls
 them, or refetch. The SDK does not cache these snapshots. Reset-credit details
-can be absent or capped even when an available count is known. Treat account
+can be absent or capped even when an available count is known. A summary
+without a count or with incomplete credit records fails decoding. Treat account
 IDs, credit details, banners and each bucket's independent `Raw` bytes as
 private. Keep them out of logs.
 
