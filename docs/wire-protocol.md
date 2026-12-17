@@ -332,9 +332,9 @@ is updated before the event is published to client-wide subscribers.
 
 ### Dynamic reviewer calls
 
-The experimental `item/tool/call` method has a separate contract. The
-[0.179.0-alpha.2 protocol](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.2/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
-requires a fresh verified reviewer. The SDK accepts nonblank `threadId`,
+The SDK handles `item/tool/call` only on a verified reviewer turn. The
+[0.179.0-alpha.2 isolation protocol](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.2/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+requires a fresh thread. The SDK accepts nonblank `threadId`,
 `turnId`, `callId`, `tool` and empty object `arguments`. Namespace must be
 absent or null. An absent, null or `"structuredContent"` result-format hint
 allows text replies. Other hints fail closed.

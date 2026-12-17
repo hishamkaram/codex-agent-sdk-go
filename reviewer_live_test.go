@@ -66,28 +66,54 @@ func TestIsolatedReviewerLiveAlpha(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reviewer turn failed (%T), callback count=%d", err, count.Load())
 	}
-	if count.Load() != 1 || turn.Status != "completed" || turn.ThreadID != threadID || strings.TrimSpace(turn.FinalResponse) != marker {
-		t.Fatalf("reviewer did not relay the one-time marker, callback count=%d, completed=%t", count.Load(), turn.Status == "completed")
+	terminal := checkReviewerDelivery(t, turn, marker)
+	if count.Load() != 1 || terminal.Status != "completed" || terminal.Error != "" || turn.ThreadID != threadID || strings.TrimSpace(turn.FinalResponse) != marker {
+		t.Fatalf("reviewer did not relay the one-time marker, callback count=%d, matching thread=%t, matching response=%t", count.Load(), turn.ThreadID == threadID, strings.TrimSpace(turn.FinalResponse) == marker)
 	}
-	delivered := false
+}
+
+// A callback can succeed even when the next model request fails. Report these
+// stages separately without logging payloads, provider messages or IDs.
+func checkReviewerDelivery(t *testing.T, turn *Turn, marker string) *types.TurnCompleted {
+	t.Helper()
+	var terminal *types.TurnCompleted
+	hooks := 0
+	for _, event := range turn.Events {
+		switch e := event.(type) {
+		case *types.HookCompleted:
+			hooks++
+		case *types.ErrorEvent:
+			t.Logf("provider error, retry=%t", e.WillRetry)
+		case *types.TurnCompleted:
+			if terminal != nil || e.ThreadID != turn.ThreadID || e.TurnID != turn.ID || e.Status != turn.Status {
+				t.Fatal("ambiguous or mismatched terminal event")
+			}
+			terminal = e
+			t.Logf("terminal completed=%t failed=%t interrupted=%t error=%t", e.Status == "completed", e.Status == "failed", e.Status == "interrupted", e.Error != "")
+		}
+	}
+	if terminal == nil {
+		t.Fatal("missing terminal event")
+	}
+	delivered := 0
 	for _, item := range turn.Items {
 		switch v := item.(type) {
 		case *types.DynamicToolCall:
-			delivered = v.Tool == "get_evidence" && v.Success != nil && *v.Success
+			var parts []struct{ Type, Text string }
+			if v.Tool != "get_evidence" || v.Status != "completed" || v.Success == nil || !*v.Success ||
+				json.Unmarshal(v.ContentItems, &parts) != nil || len(parts) != 1 || parts[0].Type != "inputText" || parts[0].Text != marker {
+				t.Fatal("missing successful dynamic tool response with the exact callback marker")
+			}
+			delivered++
 		case *types.CommandExecution, *types.MCPToolCall, *types.CollabAgentToolCall:
 			t.Fatal("unexpected non-reviewer tool executed")
 		}
 	}
-	if !delivered {
-		t.Fatal("successful dynamic tool event missing")
-	}
-	hooks := 0
-	for _, event := range turn.Events {
-		if _, ok := event.(*types.HookCompleted); ok {
-			hooks++
-		}
+	if delivered != 1 {
+		t.Fatalf("expected one successful dynamic tool event, got %d", delivered)
 	}
 	t.Logf("one dynamic-tool marker delivered, no command/MCP/delegation observed, completed hook events=%d", hooks)
+	return terminal
 }
 
 func TestIsolatedReviewerLiveStable(t *testing.T) {
@@ -171,6 +197,11 @@ supports_websockets = false
 // Inspect what the real CLI sends, independently of a model's own claims.
 // This test supplies only local configuration in a disposable, empty home.
 func TestIsolatedReviewerLiveCapture(t *testing.T) {
+	t.Run("completed", func(t *testing.T) { captureReviewerRequests(t, false) })
+	t.Run("provider failure after delivery", func(t *testing.T) { captureReviewerRequests(t, true) })
+}
+
+func captureReviewerRequests(t *testing.T, failContinuation bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	var requests, calls atomic.Int32
@@ -220,6 +251,14 @@ func TestIsolatedReviewerLiveCapture(t *testing.T) {
 			if !bytes.Contains(body, []byte(marker)) || !bytes.Contains(body, []byte("function_call_output")) {
 				t.Error("missing evidence in second request")
 			}
+			if failContinuation {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				if _, err := io.WriteString(w, `{"error":{"code":"invalid_request_error","message":"fixture refused model continuation"}}`); err != nil {
+					t.Error("write local model rejection")
+				}
+				return
+			}
 			event = `{"type":"response.output_item.done","item":{"type":"message","role":"assistant","id":"final","content":[{"type":"output_text","text":"reviewed"}]}}`
 		default:
 			t.Error("unexpected extra model request")
@@ -238,8 +277,16 @@ func TestIsolatedReviewerLiveCapture(t *testing.T) {
 		t.Fatalf("local reviewer start failed (%T)", err)
 	}
 	turn, err := reviewer.Run(ctx, prompt)
-	if err != nil || turn.Status != "completed" || turn.FinalResponse != "reviewed" || requests.Load() != 2 || calls.Load() != 1 {
+	if err != nil || requests.Load() != 2 || calls.Load() != 1 {
 		t.Fatalf("capture failed (%T), requests=%d calls=%d", err, requests.Load(), calls.Load())
+	}
+	terminal := checkReviewerDelivery(t, turn, marker)
+	if failContinuation {
+		if terminal.Status != "failed" || terminal.Error == "" || turn.FinalResponse != "" {
+			t.Fatal("failed model continuation must preserve the terminal failure after successful callback delivery")
+		}
+	} else if terminal.Status != "completed" || terminal.Error != "" || turn.FinalResponse != "reviewed" {
+		t.Fatal("model did not complete the expected review")
 	}
 	t.Log("two local Responses requests, only get_evidence, no project/home or environment markers, callback output delivered only in the second request")
 }

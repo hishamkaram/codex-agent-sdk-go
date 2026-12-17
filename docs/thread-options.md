@@ -318,8 +318,15 @@ turn, err := reviewer.Run(ctx, "Use get_evidence to assess compatibility.")
 if err != nil {
     return err
 }
+if turn.Status != "completed" {
+    return errors.New("isolated review did not complete")
+}
 return handleReview(turn)
 ```
+
+A successful tool call confirms delivery of its result. The next model
+request can still fail. Like `Thread.Run`, `Run` can return a nil Go error
+with a failed or interrupted turn. Check the status before using the review.
 
 Instructions and function descriptions go to the provider **before**
 readback. Keep evidence out of those fields. Use `Run` or `RunStreamed`
@@ -356,4 +363,5 @@ in `CODEX_SDK_0174_CLI` and `CODEX_SDK_0179_CLI`. Run
 `GOWORK=off go test -tags=integration -count=1 -v . -run '^TestIsolatedReviewerLive'`.
 The alpha account check submits one model turn and can consume paid usage.
 The separate local capture uses an empty home and examines model requests
-for the tool list and prompt markers. Missing paths skip their checks.
+for the tool list and prompt markers. It checks both completion and a
+provider failure after callback delivery. Missing paths skip their checks.
