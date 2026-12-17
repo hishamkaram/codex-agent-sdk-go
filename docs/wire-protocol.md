@@ -44,6 +44,7 @@ field names preferred in this order: flat > nested.
 | `thread/fork` | `{threadId,…,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ForkThread` |
 | `thread/archive` | `{threadId}` | `{}` | `Client.ArchiveThread` |
 | `configRequirements/read` | omitted | `{requirements: object or null, …}` | [`Client.ReadConfigRequirements`](commands.md#managed-policy) |
+| `account/rateLimits/read` | `{}` or `{threadId}` | `{rateLimits,rateLimitsByLimitId?,ordinaryUsageAllowed?,…}` | [Rate limits and spend](commands.md#rate-limits-and-spend) |
 | `config/value/write` | `{keyPath,value,mergeStrategy}` | `{status,filePath,version}` | `Client.SetSandbox` with key `sandbox_mode` |
 | `app/list` (experimental) | `{cursor?,limit?,threadId?,forceRefetch?}` | `{data,nextCursor?}` | `Client.ListApps`, `Client.ListAppsPage` |
 | `model/list` | `{cursor?,limit?,includeHidden?,modelProvider?}` | `{data,nextCursor?}` | `Client.ListModels`, `Client.ListModelsPage` |

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/runtimeprobe"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -108,7 +109,8 @@ func (s *Session) MarkDisconnected() {
 
 // RequireSchema checks connection readiness and proves a feature for the
 // lifetime of the connected executable.
-func (s *Session) RequireSchema(ctx context.Context, method, name string, supported func(string) (bool, error), unsupported error, timeout time.Duration) error {
+func (s *Session) RequireSchema(ctx context.Context, feature runtimeprobe.SchemaFeature, unsupported error, timeout time.Duration) error {
+	method := feature.Method
 	s.lifecycleMu.Lock()
 	runtime, onClose := s.runtime, s.onDispatcherClose
 	connected := s.connected.Load()
@@ -116,10 +118,10 @@ func (s *Session) RequireSchema(ctx context.Context, method, name string, suppor
 	if s.closed.Load() {
 		return fmt.Errorf("%s: %w", method, types.ErrClientClosed)
 	}
-	if runtime == nil || !runtime.Enabled() {
+	if !feature.Stable && (runtime == nil || !runtime.Enabled()) {
 		return types.NewFeatureNotEnabledError("experimentalApi", method, "set WithExperimentalAPI(true) before connecting")
 	}
-	if !connected {
+	if !connected || runtime == nil {
 		return fmt.Errorf("%s: %w", method, types.ErrClientNotConnected)
 	}
 
@@ -127,15 +129,15 @@ func (s *Session) RequireSchema(ctx context.Context, method, name string, suppor
 	defer cancel()
 	stop := onClose(cancel)
 	defer stop()
-	probeErr := runtime.RequireSchema(probeCtx, method, name, supported, unsupported)
+	probeErr := runtime.RequireSchema(probeCtx, feature, unsupported)
 	if callerErr := ctx.Err(); callerErr != nil {
-		return fmt.Errorf("%s: check experimental schema: %w", method, callerErr)
+		return fmt.Errorf("%s: check app-server schema: %w", method, callerErr)
 	}
 	if s.closed.Load() {
-		return fmt.Errorf("%s: check experimental schema: %w", method, types.ErrClientClosed)
+		return fmt.Errorf("%s: check app-server schema: %w", method, types.ErrClientClosed)
 	}
 	if errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%s: experimental schema probe exceeded the SDK deadline: %w", method, unsupported)
+		return fmt.Errorf("%s: app-server schema probe exceeded the SDK deadline: %w", method, unsupported)
 	}
 	return probeErr
 }

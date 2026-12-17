@@ -88,3 +88,45 @@ func TestUploadFeedbackWithMissingClassificationDoesNotWarnOrSend(t *testing.T) 
 		t.Fatalf("receipt = %v, err = %v, want classification validation error", receipt, err)
 	}
 }
+
+func TestReadRateLimitsMalformedResponses(t *testing.T) {
+	t.Parallel()
+	for i, body := range []string{
+		`null`,
+		`{"rateLimits":{},"ordinaryUsageAllowed":"false"}`,
+		`{"rateLimits":{"spendControlReached":0}}`,
+		`{"rateLimits":{"individualLimit":{"used":100,"limit":"100","remainingPercent":0,"resetsAt":1}}}`,
+		`{"rateLimits":{"individualLimit":{"used":"0","limit":"100","remainingPercent":100}}}`,
+		`{"rateLimitsByLimitId":{"x":{"individualLimit":{"unit":null,"used":"0","limit":"100","remainingPercent":100,"resetsAt":1}}}}`,
+		`{"rateLimitsByLimitId":{"x":null}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":"private"}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":null}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[null]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":"x","status":"active"}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":null,"resetType":"x","status":"active","grantedAt":0}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":null,"status":"active","grantedAt":0}]}}`,
+		`{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"private","resetType":"x","grantedAt":0}]}}`,
+	} {
+		send := func(context.Context, string, string, any) (json.RawMessage, error) { return json.RawMessage(body), nil }
+		if got, err := ReadRateLimits(t.Context(), send); got != nil || err == nil || !strings.Contains(err.Error(), "decode response") || strings.Contains(err.Error(), "private") {
+			t.Errorf("malformed rate limits case %d: got result=%t, err=%v", i, got != nil, err)
+		}
+	}
+}
+
+func TestReadRateLimitsForThreadPropagatesCancellation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	send := func(ctx context.Context, _ string, _ string, _ any) (json.RawMessage, error) {
+		calls++
+		cancel()
+		return nil, ctx.Err()
+	}
+	got, err := ReadRateLimitsForThread(ctx, send, "t1", func(context.Context) error { return nil })
+	if got != nil || !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("canceled read error = %v after %d requests", err, calls)
+	}
+}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/commands"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/hookbridge"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/runtimeprobe"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -153,6 +155,22 @@ func (c *Client) ReadAccount(ctx context.Context) (*types.AccountReadResult, err
 // Read-only. Maps to the usage portion of slash command /status.
 func (c *Client) ReadRateLimits(ctx context.Context) (*types.RateLimitsReadResult, error) {
 	return commands.ReadRateLimits(ctx, c.sendRaw)
+}
+
+// ReadRateLimitsForThread reads account-wide limits from the provider of a
+// loaded thread. If the connected CLI cannot prove support for threadId,
+// the call fails instead of requesting the default provider's limits.
+func (c *Client) ReadRateLimitsForThread(ctx context.Context, threadID string) (*types.RateLimitsReadResult, error) {
+	return commands.ReadRateLimitsForThread(ctx, c.sendRaw, threadID, func(ctx context.Context) error {
+		// First use can generate the full stable schema while the loaded
+		// thread is still starting its services. Bound that work separately
+		// from standalone feature discovery, respecting shorter caller deadlines.
+		const rateLimitSchemaTimeout = 30 * time.Second
+		return c.session.RequireSchema(ctx, runtimeprobe.SchemaFeature{
+			Method: commands.RateLimitsReadMethod, Name: "rate-limit threadId", Stable: true,
+			Supported: runtimeprobe.SupportsThreadRateLimits,
+		}, ErrRuntimeControlsUnsupported, rateLimitSchemaTimeout)
+	})
 }
 
 // GetAuthStatus returns the SDK's view of the auth handshake — the

@@ -81,18 +81,12 @@ func (c *Client) requireTurnProgram(ctx context.Context, program types.CyberAcce
 		return err
 	}
 
-	return c.requireConnectedSchema(ctx, connectedSchemaFeature{
-		method: "turn/start", name: "cyberAccessProgram",
-		supported: runtimeprobe.SupportsTurnProgram,
+	return c.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+		Method: "turn/start", Name: "cyberAccessProgram",
+		Supported: runtimeprobe.SupportsTurnProgram,
 	})
 }
 
-type connectedSchemaFeature struct {
-	method    string
-	name      string
-	supported func(root string) (bool, error)
-}
-
-func (c *Client) requireConnectedSchema(ctx context.Context, feature connectedSchemaFeature) error {
-	return c.session.RequireSchema(ctx, feature.method, feature.name, feature.supported, ErrRuntimeControlsUnsupported, runtimeFeatureDiscoveryTimeout)
+func (c *Client) requireConnectedSchema(ctx context.Context, feature runtimeprobe.SchemaFeature) error {
+	return c.session.RequireSchema(ctx, feature, ErrRuntimeControlsUnsupported, runtimeFeatureDiscoveryTimeout)
 }

@@ -35,18 +35,6 @@ func SupportsTurnProgram(root string) (bool, error) {
 			string(types.CyberAccessProgramStandard),
 			string(types.CyberAccessProgramDaybreakBlue),
 			string(types.CyberAccessProgramDaybreakRed),
-		}) && hasTurnProgramReference(property.AnyOf)
+		}) && hasNullableReference(property.AnyOf, "#/definitions/CyberAccessProgram")
 	return supported, nil
-}
-
-func hasTurnProgramReference(variants []runtimePropertySchema) bool {
-	if len(variants) != 2 {
-		return false
-	}
-	first, second := variants[0], variants[1]
-	if schemaTypesEqual(first.Type, "null") {
-		first, second = second, first
-	}
-	return first.Ref == "#/definitions/CyberAccessProgram" && len(first.Type) == 0 && len(first.Enum) == 0 &&
-		second.Ref == "" && len(second.Enum) == 0 && schemaTypesEqual(second.Type, "null")
 }
