@@ -333,7 +333,7 @@ is updated before the event is published to client-wide subscribers.
 ### Dynamic reviewer calls
 
 The SDK handles `item/tool/call` only on a verified reviewer turn. The
-[0.179.0-alpha.2 isolation protocol](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.2/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+[0.179.0 isolation protocol](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
 requires a fresh thread. The SDK accepts nonblank `threadId`,
 `turnId`, `callId`, `tool` and empty object `arguments`. Namespace must be
 absent or null. An absent, null or `"structuredContent"` result-format hint

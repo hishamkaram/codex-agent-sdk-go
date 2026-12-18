@@ -12,7 +12,7 @@ import (
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
-// Reduced from the experimental JSON schemas of 0.179.0-alpha.2. The test
+// Reduced from the experimental JSON schemas of 0.179.0. The test
 // binary advertises its usual older version, so version gating cannot pass.
 func reviewerPeerSchemas() map[string]string {
 	const start = `{"type":"object","properties":{

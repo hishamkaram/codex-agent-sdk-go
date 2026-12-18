@@ -38,8 +38,8 @@ func (c *Client) StartIsolatedReviewer(ctx context.Context, opts types.IsolatedR
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", caller, err)
 	}
-	if proofErr := c.requireConnectedSchema(ctx, connectedSchemaFeature{
-		method: "thread/start", name: "isolatedDynamicTools", supported: runtimeprobe.SupportsIsolatedReviewer,
+	if proofErr := c.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+		Method: "thread/start", Name: "isolatedDynamicTools", Supported: runtimeprobe.SupportsIsolatedReviewer,
 	}); proofErr != nil {
 		return nil, fmt.Errorf("%s: %w", caller, proofErr)
 	}

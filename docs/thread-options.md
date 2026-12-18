@@ -295,7 +295,7 @@ For a fresh second opinion on selected evidence, enable
 `StartIsolatedReviewer` verifies the connected executable's experimental
 schemas and requires a fresh thread ID with both `isolatedDynamicTools`
 and `thread.ephemeral` explicitly true. Any reported instruction sources
-must be empty. Codex 0.179.0-alpha.2 supports this flow. Codex 0.174.0
+must be empty. Codex 0.179.0 supports this flow. Codex 0.178.0
 fails the local capability check with `codex.ErrRuntimeControlsUnsupported`.
 A missing, false or ambiguous readback returns
 `types.ErrReviewerUnverified`. There is no ordinary-thread fallback.
@@ -324,8 +324,8 @@ if turn.Status != "completed" {
 return handleReview(turn)
 ```
 
-A successful tool call confirms delivery of its result. The next model
-request can still fail. Like `Thread.Run`, `Run` can return a nil Go error
+A callback can succeed even if the next model request fails.
+Like `Thread.Run`, `Run` can return a nil Go error
 with a failed or interrupted turn. Check the status before using the review.
 
 Instructions and function descriptions go to the provider **before**
@@ -359,9 +359,9 @@ piece of data it returns. Keep evidence, identifiers and callback errors
 out of logs. Treat returned events and model text as sensitive.
 
 The opt-in [native checks](../reviewer_live_test.go) use absolute CLI paths
-in `CODEX_SDK_0174_CLI` and `CODEX_SDK_0179_CLI`. Run
+in `CODEX_SDK_0178_CLI` and `CODEX_SDK_0179_CLI`. Run
 `GOWORK=off go test -tags=integration -count=1 -v . -run '^TestIsolatedReviewerLive'`.
-The alpha account check submits one model turn and can consume paid usage.
+The 0.179.0 account check submits one model turn and can consume paid usage.
 The separate local capture uses an empty home and examines model requests
 for the tool list and prompt markers. It checks both completion and a
 provider failure after callback delivery. Missing paths skip their checks.

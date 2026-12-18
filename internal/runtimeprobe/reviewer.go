@@ -7,7 +7,7 @@ import (
 )
 
 // SupportsIsolatedReviewer checks both method bindings and the experimental
-// startup, standalone function and text reply shapes of 0.179.0-alpha.2.
+// startup, standalone function and text reply shapes of 0.179.0.
 func SupportsIsolatedReviewer(root string) (bool, error) {
 	for _, check := range []struct {
 		path    string

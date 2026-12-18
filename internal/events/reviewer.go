@@ -11,7 +11,7 @@ import (
 const ReviewerCallMethod = "item/tool/call"
 
 // ParseReviewerCall accepts only the standalone, no-argument function shape.
-// In 0.179.0-alpha.2 structuredContent advertises an additional option.
+// In 0.179.0 structuredContent advertises an additional option.
 // A text contentItems reply is still valid. Other formats are unknown.
 func ParseReviewerCall(raw json.RawMessage) (types.ReviewerCall, bool) {
 	fields, ok := jsonrpc.UniqueObject(raw)

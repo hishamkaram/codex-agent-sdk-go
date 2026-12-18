@@ -23,12 +23,12 @@ import (
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
-// The alpha check sends one model turn against the caller's existing
-// account. Opt in by selecting the exact executable explicitly.
-func TestIsolatedReviewerLiveAlpha(t *testing.T) {
+// This check sends one model turn against the caller's existing account.
+// Opt in by selecting the exact executable explicitly.
+func TestIsolatedReviewerLiveAuthenticated(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
-	client := liveReviewerClient(t, ctx, "CODEX_SDK_0179_CLI", "0.179.0-alpha.2", true, "")
+	client := liveReviewerClient(t, ctx, "CODEX_SDK_0179_CLI", "0.179.0", true, "")
 	account, err := client.ReadAccount(ctx)
 	if err != nil || account == nil || account.Account.Type == "" {
 		t.Fatal("authenticated account unavailable")
@@ -116,17 +116,17 @@ func checkReviewerDelivery(t *testing.T, turn *Turn, marker string) *types.TurnC
 	return terminal
 }
 
-func TestIsolatedReviewerLiveStable(t *testing.T) {
+func TestIsolatedReviewerLiveUnsupported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	client := liveReviewerClient(t, ctx, "CODEX_SDK_0174_CLI", "0.174.0", false, "")
+	client := liveReviewerClient(t, ctx, "CODEX_SDK_0178_CLI", "0.178.0", false, "")
 	opts := reviewerOptions(func(context.Context, types.ReviewerCall) (types.ReviewerResult, error) {
 		t.Error("unexpected reviewer callback")
 		return types.ReviewerResult{}, errors.New("unexpected reviewer callback")
 	})
 	reviewer, err := client.StartIsolatedReviewer(ctx, opts)
 	if reviewer != nil || !errors.Is(err, ErrRuntimeControlsUnsupported) || client.SessionID() != "" {
-		t.Fatalf("stable provider gate failed: %T", err)
+		t.Fatalf("0.178.0 capability gate failed: %T", err)
 	}
 	// Nothing is submitted. Any local state lives only in this test's home.
 	thread, err := client.StartThread(ctx, nil)
@@ -271,7 +271,7 @@ func captureReviewerRequests(t *testing.T, failContinuation bool) {
 		}
 	}))
 	defer server.Close()
-	client := liveReviewerClient(t, ctx, "CODEX_SDK_0179_CLI", "0.179.0-alpha.2", false, server.URL)
+	client := liveReviewerClient(t, ctx, "CODEX_SDK_0179_CLI", "0.179.0", false, server.URL)
 	reviewer, err := client.StartIsolatedReviewer(ctx, opts)
 	if err != nil {
 		t.Fatalf("local reviewer start failed (%T)", err)
