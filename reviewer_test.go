@@ -80,7 +80,7 @@ func TestIsolatedReviewerSchemaProof(t *testing.T) {
 
 func TestIsolatedReviewerRejectsUnverifiedStart(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"disabled", "old", "false", "missing", "null", `"true"`, "reject", "reused"} {
+	for _, mode := range []string{"disabled", "old", "false", "missing", "null", `"true"`, "reject", "reused", "conflicting isolation", "conflicting identity"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			schemas := reviewerPeerSchemas()
@@ -117,7 +117,7 @@ func TestIsolatedReviewerRejectsUnverifiedStart(t *testing.T) {
 				if !errors.Is(err, types.ErrReviewerUnverified) {
 					t.Fatalf("readback error: %v", err)
 				}
-				if mode != "reused" {
+				if mode != "reused" && mode != "conflicting identity" {
 					cleanup = 1
 				}
 			}
@@ -203,10 +203,10 @@ func TestIsolatedReviewerWireAndRedaction(t *testing.T) {
 			}
 			replies := reviewerReplies(t, fixture)
 			if mode == "mixed" {
-				if len(replies) != 5 {
+				if len(replies) != 7 {
 					t.Fatalf("missing replies: %s", replies)
 				}
-				for _, id := range []string{"-9007199254740993", "42", "43", "44"} {
+				for _, id := range []string{"-9007199254740993", "42", "43", "44", "45", "46"} {
 					assertThreadConfigJSON(t, replies[id], deniedReviewerResult)
 				}
 				assertThreadConfigJSON(t, replies[`"request-t2"`], `{"success":true,"contentItems":[{"type":"inputText","text":"cleared text"}]}`)

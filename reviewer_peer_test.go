@@ -117,6 +117,10 @@ func replyReviewerPeer(mode string, starts int, f reviewerFrame) string {
 			return fmt.Sprintf(`{"id":%s,"error":{"code":-32600,"message":"PRIVATE managed hook failure","data":"PRIVATE detail"}}`, f.ID)
 		case "reused":
 			return fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"ordinary","ephemeral":true},"isolatedDynamicTools":true}}`, f.ID)
+		case "conflicting isolation":
+			return fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"rejected","ephemeral":true},"isolatedDynamicTools":true,"IsolatedDynamicTools":false}}`, f.ID)
+		case "conflicting identity":
+			return fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"rejected","ID":"ordinary","ephemeral":true},"isolatedDynamicTools":true}}`, f.ID)
 		case "missing":
 			return fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"rejected","ephemeral":true}}}`, f.ID)
 		case "false", "null", `"true"`:
@@ -135,6 +139,8 @@ func replyReviewerPeer(mode string, starts int, f reviewerFrame) string {
 {"id":42,"method":"item/tool/call","params":{"threadId":"t2","turnId":"wrong","callId":"c1","tool":"get_evidence","arguments":{}}}
 {"id":43,"method":"item/tool/call","params":{"threadId":"t2","turnId":"turn-t2","callId":"c2","tool":"get_evidence","arguments":{},"supportedResultFormat":"PRIVATE"}}
 {"id":44,"method":"item/tool/call","params":{"threadId":"t2","turnId":"turn-t2","callId":"c3","tool":"get_evidence","arguments":{"PRIVATE":1}}}
+{"id":45,"method":"item/tool/call","params":{"threadId":"t2","ThreadId":"ordinary","turnId":"turn-t2","callId":"c4","tool":"get_evidence","arguments":{}}}
+{"id":46,"method":"item/tool/call","params":{"threadId":"t2","turnId":"turn-t2","callId":"c5","tool":"get_evidence","arguments":{},"SupportedResultFormat":"PRIVATE"}}
 `
 		}
 		return prefix + fmt.Sprintf(`{"id":"request-%s","method":"item/tool/call","params":{"threadId":%q,"turnId":"turn-%s","tool":"get_evidence","arguments":{},"callId":"call-%s","supportedResultFormat":"structuredContent"}}`, id, id, id, id)

@@ -79,14 +79,18 @@ func checkReviewerDefaults(o *types.CodexOptions) error {
 // ReviewerReadback returns an unambiguous ID on a rejected response only
 // for unsubscribing. Never infer isolation from request echo or omission.
 func ReviewerReadback(raw json.RawMessage) (string, error) {
-	fields, ok := jsonrpc.UniqueObject(raw)
+	fields, ok := jsonrpc.UniqueObject(raw, "thread")
 	if !ok {
 		return "", types.ErrReviewerUnverified
 	}
-	thread, valid := jsonrpc.UniqueObject(fields["thread"])
+	thread, valid := jsonrpc.UniqueObject(fields["thread"], "id")
 	var id string
 	if !valid || json.Unmarshal(thread["id"], &id) != nil || strings.TrimSpace(id) == "" || strings.TrimSpace(id) != id {
 		return "", types.ErrReviewerUnverified
+	}
+	// A clear ID permits cleanup even when the isolation evidence conflicts.
+	if jsonrpc.HasAlias(fields, "isolatedDynamicTools") || jsonrpc.HasAlias(fields, "instructionSources") || jsonrpc.HasAlias(thread, "ephemeral") {
+		return id, types.ErrReviewerUnverified
 	}
 	if string(fields["isolatedDynamicTools"]) != "true" || string(thread["ephemeral"]) != "true" {
 		return id, types.ErrReviewerUnverified

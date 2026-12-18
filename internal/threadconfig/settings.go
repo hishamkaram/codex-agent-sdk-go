@@ -3,8 +3,8 @@ package threadconfig
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -56,7 +56,7 @@ func (s Settings) readback(result json.RawMessage, id, cwd string) (Settings, er
 // Struct tags also match case-insensitively. Only exact wire keys are
 // evidence, even if another field differs solely in case.
 func reportedSettings(result json.RawMessage) Settings {
-	fields, duplicates := objectFields(result)
+	fields, duplicates := jsonrpc.ObjectFields(result)
 	var reviewer types.ApprovalsReviewer
 	if err := json.Unmarshal(fields["approvalsReviewer"], &reviewer); err != nil {
 		reviewer = ""
@@ -67,24 +67,10 @@ func reportedSettings(result json.RawMessage) Settings {
 		Policy: Policy{
 			sandbox:           string(fields["sandbox"]),
 			approval:          string(fields["approvalPolicy"]),
-			ambiguousSandbox:  ambiguousField(fields, duplicates, "sandbox"),
-			ambiguousApproval: ambiguousField(fields, duplicates, "approvalPolicy"),
+			ambiguousSandbox:  duplicates["sandbox"] || jsonrpc.HasAlias(fields, "sandbox"),
+			ambiguousApproval: duplicates["approvalPolicy"] || jsonrpc.HasAlias(fields, "approvalPolicy"),
 		},
 	}
-}
-
-// A field with two spellings can yield conflicting values to case-sensitive
-// and case-insensitive readers of the same reply.
-func ambiguousField(fields map[string]json.RawMessage, duplicates map[string]bool, key string) bool {
-	if duplicates[key] {
-		return true
-	}
-	for name := range fields {
-		if name != key && strings.EqualFold(name, key) {
-			return true
-		}
-	}
-	return false
 }
 
 func canonicalReviewer(value types.ApprovalsReviewer) types.ApprovalsReviewer {

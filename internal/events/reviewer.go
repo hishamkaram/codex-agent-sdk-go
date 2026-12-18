@@ -14,7 +14,8 @@ const ReviewerCallMethod = "item/tool/call"
 // In 0.179.0 structuredContent advertises an additional option.
 // A text contentItems reply is still valid. Other formats are unknown.
 func ParseReviewerCall(raw json.RawMessage) (types.ReviewerCall, bool) {
-	fields, ok := jsonrpc.UniqueObject(raw)
+	fields, ok := jsonrpc.UniqueObject(raw,
+		"threadId", "turnId", "callId", "tool", "arguments", "namespace", "supportedResultFormat")
 	if !ok || !absentOrNull(fields["namespace"]) || !supportsReviewerText(fields["supportedResultFormat"]) {
 		return types.ReviewerCall{}, false
 	}
