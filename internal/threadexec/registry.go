@@ -186,3 +186,18 @@ func (r *Registry) closeRecordsLocked() {
 		current.record.Close()
 	}
 }
+
+// RegisterFresh atomically rejects any known identity (including provisional
+// or alternate UUID spellings). A reviewer must never inherit another record.
+func (r *Registry) RegisterFresh(id string) *Record {
+	key := CanonicalID(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entries == nil || r.entries[key].record != nil {
+		return nil
+	}
+	record := NewRecord(true)
+	r.entries[key] = entry{record: record}
+	r.latest = id
+	return record
+}

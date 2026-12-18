@@ -173,7 +173,7 @@ func (t *Thread) beginOperation(ctx context.Context, kind threadexec.Kind, strea
 func (t *Thread) executionWire() threadexec.Wire {
 	id := threadexec.CanonicalID(t.id)
 	demux := t.client.session.Demux()
-	return threadexec.Wire{
+	wire := threadexec.Wire{
 		PostGuarded: demux.PostGuarded,
 		PendingActivity: func() (bool, error) {
 			return session.PendingActivity(demux, id)
@@ -184,6 +184,10 @@ func (t *Thread) executionWire() threadexec.Wire {
 		},
 		Warn: func(message string) { t.client.logger.Warn(message) },
 	}
+	if t.reviewer != nil {
+		wire.ReviewerFunctions = t.reviewer.functions
+	}
+	return wire
 }
 
 // Steer appends additional input to the currently-active turn. Use

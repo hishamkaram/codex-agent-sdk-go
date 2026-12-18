@@ -1,10 +1,10 @@
 package threadconfig
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
 
@@ -99,7 +99,7 @@ func (p Policy) decode() (snapshot types.ThreadPolicy, comparableSandbox bool) {
 // projection retains unknown type names and any recognizable fields.
 func decodeSandbox(raw json.RawMessage) (types.SandboxPolicy, bool) {
 	var s types.SandboxPolicy
-	fields, duplicates := objectFields(raw)
+	fields, duplicates := jsonrpc.ObjectFields(raw)
 	if len(duplicates) != 0 || json.Unmarshal(fields["type"], &s.Type) != nil {
 		return s, false
 	}
@@ -146,7 +146,7 @@ func decodeApproval(raw json.RawMessage) (types.ApprovalPolicy, *types.GranularA
 	if json.Unmarshal(raw, &scalar) == nil {
 		return scalar, nil
 	}
-	fields, duplicates := objectFields(raw)
+	fields, duplicates := jsonrpc.ObjectFields(raw)
 	if len(fields) != 1 || len(duplicates) != 0 {
 		return "", nil
 	}
@@ -158,7 +158,7 @@ func decodeApproval(raw json.RawMessage) (types.ApprovalPolicy, *types.GranularA
 }
 
 func decodeGranular(raw json.RawMessage) *types.GranularApprovalSettings {
-	fields, duplicates := objectFields(raw)
+	fields, duplicates := jsonrpc.ObjectFields(raw)
 	if len(duplicates) != 0 || fields["rules"] == nil || fields["sandbox_approval"] == nil || fields["mcp_elicitations"] == nil {
 		return nil
 	}
@@ -178,36 +178,4 @@ func decodeGranular(raw json.RawMessage) *types.GranularApprovalSettings {
 		*flags[key] = *value
 	}
 	return &g
-}
-
-// objectFields keeps the last value for existing metadata readers. A map
-// unmarshal alone would let a repeated key hide conflicting policy evidence.
-func objectFields(raw json.RawMessage) (fields map[string]json.RawMessage, duplicates map[string]bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
-		return nil, nil
-	}
-	fields = make(map[string]json.RawMessage)
-	for dec.More() {
-		key, err := dec.Token()
-		name, ok := key.(string)
-		if err != nil || !ok {
-			return nil, nil
-		}
-		var value json.RawMessage
-		if dec.Decode(&value) != nil {
-			return nil, nil
-		}
-		if _, exists := fields[name]; exists {
-			if duplicates == nil {
-				duplicates = make(map[string]bool)
-			}
-			duplicates[name] = true
-		}
-		fields[name] = value
-	}
-	if end, err := dec.Token(); err != nil || end != json.Delim('}') || len(bytes.TrimSpace(raw[dec.InputOffset():])) > 0 {
-		return nil, nil
-	}
-	return fields, duplicates
 }

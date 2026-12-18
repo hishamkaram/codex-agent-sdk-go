@@ -25,7 +25,8 @@ type Thread struct {
 	serviceTier       types.ServiceTier
 	policy            threadconfig.Policy
 
-	record *threadexec.Record
+	record   *threadexec.Record
+	reviewer *reviewerBindings // non-nil only on the verified handle
 }
 
 // ID returns the server-assigned thread identifier.
