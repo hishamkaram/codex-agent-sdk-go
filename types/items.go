@@ -59,6 +59,8 @@ func (*UserMessage) ItemType() string { return "userMessage" }
 
 // CommandExecution reports a shell command the agent ran (or attempted to
 // run — see Status). Wire discriminator: "commandExecution".
+// PluginID and ScriptPath identify a plugin script when reported by Codex.
+// The path is relative to the plugin and grants no file access.
 type CommandExecution struct {
 	ID               string          `json:"id,omitempty"`
 	Command          string          `json:"command"`
@@ -70,6 +72,8 @@ type CommandExecution struct {
 	AggregatedOutput string          `json:"aggregatedOutput,omitempty"`
 	DurationMs       *int64          `json:"durationMs,omitempty"`
 	CommandActions   json.RawMessage `json:"commandActions,omitempty"`
+	PluginID         *string         `json:"pluginId,omitempty"`
+	ScriptPath       *string         `json:"scriptPath,omitempty"`
 }
 
 func (*CommandExecution) isThreadItem()    {}
@@ -151,16 +155,21 @@ func (*FileChange) ItemType() string { return "fileChange" }
 // MCPToolCall captures a call the agent made to a Model Context Protocol
 // tool. EnvironmentID identifies the registration scope when supplied by
 // the server. Wire discriminator: "mcpToolCall".
+// PluginID and AppContext describe this invocation. ReadOnlyHint reports
+// the provider's hint (nil when unknown) and grants no permissions.
 type MCPToolCall struct {
-	ID            string                `json:"id,omitempty"`
-	ServerName    string                `json:"server,omitempty"`
-	ToolName      string                `json:"tool,omitempty"`
-	Input         json.RawMessage       `json:"arguments,omitempty"`
-	Result        json.RawMessage       `json:"result,omitempty"`
-	Status        string                `json:"status,omitempty"`
-	Error         MCPToolCallErrorField `json:"error,omitempty"`
-	DurationMs    *int64                `json:"durationMs,omitempty"`
-	EnvironmentID *string               `json:"environmentId,omitempty"`
+	ID            string                 `json:"id,omitempty"`
+	ServerName    string                 `json:"server,omitempty"`
+	ToolName      string                 `json:"tool,omitempty"`
+	Input         json.RawMessage        `json:"arguments,omitempty"`
+	Result        json.RawMessage        `json:"result,omitempty"`
+	Status        string                 `json:"status,omitempty"`
+	Error         MCPToolCallErrorField  `json:"error,omitempty"`
+	DurationMs    *int64                 `json:"durationMs,omitempty"`
+	EnvironmentID *string                `json:"environmentId,omitempty"`
+	PluginID      *string                `json:"pluginId,omitempty"`
+	ReadOnlyHint  *bool                  `json:"readOnlyHint,omitempty"`
+	AppContext    *MCPToolCallAppContext `json:"appContext,omitempty"`
 }
 
 func (*MCPToolCall) isThreadItem()    {}
@@ -171,6 +180,16 @@ func (*MCPToolCall) ItemType() string { return "mcpToolCall" }
 // the underlying field now absorbs codex 0.121.0's object shape via
 // MCPToolCallErrorField.UnmarshalJSON.
 func (m *MCPToolCall) ErrorText() string { return m.Error.Message }
+
+// MCPToolCallAppContext identifies the connector reported for an MCP call.
+// Treat LinkID and ResourceURI as sensitive. A URI grants no access.
+type MCPToolCallAppContext struct {
+	ConnectorID string  `json:"connectorId"`
+	LinkID      *string `json:"linkId,omitempty"`
+	ResourceURI *string `json:"resourceUri,omitempty"`
+	AppName     *string `json:"appName,omitempty"`
+	ActionName  *string `json:"actionName,omitempty"`
+}
 
 // WebSearch records a search the agent performed. Wire discriminator:
 // "webSearch". Schema (v2) declares an `action` raw-JSON field; there is no

@@ -901,3 +901,55 @@ func assertMalformedItem(t *testing.T, err error, kind string, raw json.RawMessa
 		t.Fatalf("error = %v, want %q parse error carrying original payload", err, kind)
 	}
 }
+
+func TestParseItem_ToolExecutionMetadata(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		wire string
+		want types.ThreadItem
+	}{
+		{
+			name: "plugin command",
+			wire: `{"type":"commandExecution","id":"cmd-1","command":"fixture","cwd":"/tmp/fixture","source":"agent","status":"completed","pluginId":"fixture@market","scriptPath":"scripts/check.sh"}`,
+			want: &types.CommandExecution{
+				ID: "cmd-1", Command: "fixture", Cwd: "/tmp/fixture", Source: "agent", Status: "completed",
+				PluginID: new("fixture@market"), ScriptPath: new("scripts/check.sh"),
+			},
+		},
+		{
+			name: "explicit false",
+			wire: `{"type":"mcpToolCall","id":"mcp-1","server":"fixture","environmentId":"env-a","tool":"list","status":"completed","arguments":{},"pluginId":"fixture@market","readOnlyHint":false,"appContext":{"connectorId":"fixture","linkId":"fixture-link","resourceUri":null,"appName":"Fixture","actionName":"List"}}`,
+			want: &types.MCPToolCall{
+				ID: "mcp-1", ServerName: "fixture", EnvironmentID: new("env-a"), ToolName: "list", Status: "completed", Input: json.RawMessage(`{}`),
+				PluginID: new("fixture@market"), ReadOnlyHint: new(false),
+				AppContext: &types.MCPToolCallAppContext{ConnectorID: "fixture", LinkID: new("fixture-link"), AppName: new("Fixture"), ActionName: new("List")},
+			},
+		},
+		{
+			name: "same tool in a different connector",
+			wire: `{"type":"mcpToolCall","id":"mcp-2","server":"fixture","environmentId":"env-b","tool":"list","status":"completed","arguments":{},"pluginId":"other@market","readOnlyHint":true,"appContext":{"connectorId":"other","linkId":null,"resourceUri":"app://other","appName":null,"actionName":null}}`,
+			want: &types.MCPToolCall{
+				ID: "mcp-2", ServerName: "fixture", EnvironmentID: new("env-b"), ToolName: "list", Status: "completed", Input: json.RawMessage(`{}`),
+				PluginID: new("other@market"), ReadOnlyHint: new(true),
+				AppContext: &types.MCPToolCallAppContext{ConnectorID: "other", ResourceURI: new("app://other")},
+			},
+		},
+		{"legacy command", `{"type":"commandExecution","command":"fixture"}`, &types.CommandExecution{Command: "fixture"}},
+		{"null command metadata", `{"type":"commandExecution","command":"fixture","pluginId":null,"scriptPath":null}`, &types.CommandExecution{Command: "fixture"}},
+		{"legacy tool", `{"type":"mcpToolCall","tool":"list"}`, &types.MCPToolCall{ToolName: "list"}},
+		{"null tool metadata", `{"type":"mcpToolCall","tool":"list","pluginId":null,"readOnlyHint":null,"appContext":null}`, &types.MCPToolCall{ToolName: "list"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseItem(json.RawMessage(tc.wire))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("item = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}

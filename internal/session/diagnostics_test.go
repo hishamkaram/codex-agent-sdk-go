@@ -1,11 +1,15 @@
 package session
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	sdklog "github.com/hishamkaram/codex-agent-sdk-go/internal/log"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/threadexec"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -81,5 +85,32 @@ func TestBuildInitializeParams_IncludesNotificationOptOut(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "process/outputDelta" || got[1] != "warning" {
 		t.Fatalf("optOutNotificationMethods = %#v", got)
+	}
+}
+
+func TestMalformedToolMetadataDoesNotLogPayload(t *testing.T) {
+	t.Parallel()
+	core, logs := observer.New(zap.DebugLevel)
+	sink := &dispatchSink{record: threadexec.NewRecord(true)}
+	session := New(types.NewCodexOptions(), sdklog.NewLoggerFromZap(zap.New(core)), sink)
+	const item = `{"type":"mcpToolCall","id":"call","appContext":{"connectorId":"fixture","linkId":"private-link","resourceUri":"private-uri"},"readOnlyHint":"false"}`
+	session.HandleNotification(jsonrpc.Notification{
+		Method: "item/completed",
+		Params: json.RawMessage(`{"threadId":"thread","turnId":"turn","item":` + item + `}`),
+	})
+
+	var cause *types.MessageParseError
+	if len(sink.gaps) != 1 || sink.gaps[0].Kind != ParseGap || !errors.As(sink.gaps[0].Cause, &cause) || cause.Raw != item {
+		t.Fatal("expected the caller to receive the original item parse error")
+	}
+	warnings := logs.FilterMessage("parse event failed").All()
+	if len(warnings) != 1 || warnings[0].ContextMap()["method"] != "item/completed" ||
+		warnings[0].ContextMap()["error_kind"] != "*types.MessageParseError" {
+		t.Fatal("missing item parse diagnostic")
+	}
+	for _, entry := range logs.All() {
+		if strings.Contains(entry.Message+fmt.Sprint(entry.ContextMap()), "private-") {
+			t.Error("logged private connector metadata")
+		}
 	}
 }

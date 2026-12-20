@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/events"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
@@ -126,9 +127,10 @@ func (s *Session) HandleNotification(n jsonrpc.Notification) {
 		threadID, _ := events.ThreadIDFromReply(n.Params)
 		s.threadRegistry.Invalidate(threadID)
 		s.sink.Fail(Gap{Kind: ParseGap, ThreadID: threadID, Method: n.Method, Cause: err})
+		// The caller receives the full cause above. Its text can include raw provider data.
 		s.logger.Warn("parse event failed",
 			zap.String("method", n.Method),
-			zap.Error(err))
+			zap.String("error_kind", fmt.Sprintf("%T", err)))
 		return
 	}
 	// An UnknownEvent means codex emitted a notification method the SDK does not

@@ -137,3 +137,86 @@ func assertOptionalNullableProperties(t *testing.T, variant schemaVariant, prope
 		}
 	}
 }
+
+// These definitions in the aggregate fixture match the stable Codex 0.179.0
+// ThreadItem variants and McpToolCallAppContext, including optionality.
+// https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.v2.schemas.json
+func TestToolExecutionFieldsCodex0179(t *testing.T) {
+	t.Parallel()
+
+	doc := readSchemaDoc(t, vendoredV2Schema)
+	var app schemaVariant
+	if err := json.Unmarshal(doc.Definitions["McpToolCallAppContext"], &app); err != nil {
+		t.Fatal(err)
+	}
+	app.Title = "McpToolCallAppContext"
+	if !slices.Equal(app.Required, []string{"connectorId"}) {
+		t.Fatalf("required connector fields = %v", app.Required)
+	}
+	assertOptionalNullableProperties(t, app, []string{"linkId", "resourceUri", "appName", "actionName"})
+
+	variants := make(map[string]schemaVariant)
+	for _, variant := range threadItemVariants(t, doc) {
+		variants[variant.Discriminator] = variant
+	}
+	type alternative struct {
+		Ref string `json:"$ref"`
+	}
+	var contextField struct {
+		AnyOf []alternative `json:"anyOf"`
+	}
+	if err := json.Unmarshal(variants["mcpToolCall"].Properties["appContext"], &contextField); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(contextField.AnyOf, func(entry alternative) bool {
+		return entry.Ref == "#/definitions/McpToolCallAppContext"
+	}) {
+		t.Fatal("mcpToolCall.appContext lost its McpToolCallAppContext reference")
+	}
+
+	for _, tc := range []struct {
+		kind   string
+		fields []string
+		wire   string
+	}{
+		{
+			"commandExecution",
+			[]string{"pluginId", "scriptPath"},
+			`{"type":"commandExecution","id":"cmd","command":"fixture","cwd":"/tmp","commandActions":[],"status":"completed","pluginId":"plugin@market","scriptPath":"scripts/check.sh"}`,
+		},
+		{
+			"mcpToolCall",
+			[]string{"pluginId", "readOnlyHint", "appContext"},
+			`{"type":"mcpToolCall","id":"call","server":"fixture","tool":"list","arguments":{},"status":"completed","pluginId":"plugin@market","readOnlyHint":false,` +
+				`"appContext":{"connectorId":"connector","linkId":"link","resourceUri":"app://fixture","appName":"App","actionName":"List"}}`,
+		},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
+			assertOptionalNullableProperties(t, variants[tc.kind], tc.fields)
+
+			// Decoding alone tolerates case differences in struct tags.
+			item, err := ParseItem(json.RawMessage(tc.wire))
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(item)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Compare heterogeneous JSON values structurally, independent of key order.
+			var got, want map[string]any
+			if err := json.Unmarshal(encoded, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.wire), &want); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range tc.fields {
+				if want[key] == nil || !reflect.DeepEqual(got[key], want[key]) {
+					t.Errorf("%s.%s = %v, want %v", tc.kind, key, got[key], want[key])
+				}
+			}
+		})
+	}
+}
