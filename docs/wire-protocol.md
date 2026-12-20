@@ -402,6 +402,24 @@ Same pattern in individual item fields — `aggregatedOutput` not
 `duration_ms`. TokenUsage uses `inputTokens`, `outputTokens`,
 `cachedInputTokens`, `reasoningOutputTokens`, `totalTokens`.
 
+### Tool execution metadata
+
+[Codex 0.179.0](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadItem.ts)
+can report plugin and connector details on `item/started` and `item/completed`.
+`Thread.Run` also exposes the completed items in `Turn.Items`.
+
+- `types.CommandExecution` carries `PluginID` and a plugin-relative `ScriptPath`.
+- `types.MCPToolCall` carries `PluginID`, `ReadOnlyHint` and `AppContext`.
+  The context identifies the connector and can include a link ID, resource
+  URI, app name and action name. `EnvironmentID` still identifies the
+  registration scope.
+
+Absent or null metadata yields nil pointers. A non-nil `ReadOnlyHint` can
+explicitly report false. These fields describe the invocation. They grant
+no permissions and establish no trust when absent. Keep link IDs, resource
+URIs and raw history or error payloads out of logs. Saved items retain the
+original JSON in `ThreadHistoryItem.Raw`.
+
 ### `AgentMessage.Text` not `AgentMessage.Content`
 
 Wire field is `text`. The struct exposes `Text string` with JSON tag
