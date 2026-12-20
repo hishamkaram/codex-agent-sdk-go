@@ -179,11 +179,17 @@ func TestToolExecutionFieldsCodex0179(t *testing.T) {
 		fields []string
 		wire   string
 	}{
-		{"commandExecution", []string{"pluginId", "scriptPath"},
-			`{"type":"commandExecution","id":"cmd","command":"fixture","cwd":"/tmp","commandActions":[],"status":"completed","pluginId":"plugin@market","scriptPath":"scripts/check.sh"}`},
-		{"mcpToolCall", []string{"pluginId", "readOnlyHint", "appContext"},
+		{
+			"commandExecution",
+			[]string{"pluginId", "scriptPath"},
+			`{"type":"commandExecution","id":"cmd","command":"fixture","cwd":"/tmp","commandActions":[],"status":"completed","pluginId":"plugin@market","scriptPath":"scripts/check.sh"}`,
+		},
+		{
+			"mcpToolCall",
+			[]string{"pluginId", "readOnlyHint", "appContext"},
 			`{"type":"mcpToolCall","id":"call","server":"fixture","tool":"list","arguments":{},"status":"completed","pluginId":"plugin@market","readOnlyHint":false,` +
-				`"appContext":{"connectorId":"connector","linkId":"link","resourceUri":"app://fixture","appName":"App","actionName":"List"}}`},
+				`"appContext":{"connectorId":"connector","linkId":"link","resourceUri":"app://fixture","appName":"App","actionName":"List"}}`,
+		},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			t.Parallel()
