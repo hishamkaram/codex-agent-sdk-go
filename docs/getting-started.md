@@ -7,7 +7,7 @@ go get github.com/hishamkaram/codex-agent-sdk-go
 ```
 
 Requires:
-- Go 1.25+
+- Go at or above the minimum declared by the `go` directive in [go.mod](../go.mod)
 - Codex CLI 0.144.1 is the compatibility floor. The SDK checks its current
   [wire schema baseline](wire-protocol.md#references) against Codex 0.171.0.
   Optional child-agent and background-terminal controls are discovered from
