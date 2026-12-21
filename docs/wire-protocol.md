@@ -402,6 +402,22 @@ Same pattern in individual item fields — `aggregatedOutput` not
 `duration_ms`. TokenUsage uses `inputTokens`, `outputTokens`,
 `cachedInputTokens`, `reasoningOutputTokens`, `totalTokens`.
 
+### File change paths
+
+[Codex 0.180.0-alpha.12](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.12/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1302-L1331)
+can include `pathUri` and `kind.movePathUri` in `fileChange` parts alongside
+`path` and `kind.move_path`. [Codex 0.179.0](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1240-L1257)
+omits both URIs. The SDK preserves each supplied string as `FileChangePart.PathURI`
+or `PatchChangeKind.MovePathURI`. Absent or null URIs decode to nil on new items.
+Treat them as opaque provider data. The owner in `env://worker-a/project/a`
+identifies an environment. Do not resolve it through DNS or use the URI as
+a local path.
+
+`item/started`, `item/completed` and buffered `Turn.Items` expose typed parts.
+[File approvals](approvals.md#request-taxonomy) reflect the latest patch
+update. `FileChangePatchUpdated.Changes` keeps the raw array. For a saved
+`fileChange` item, decode `ThreadHistoryItem.Raw` into `types.FileChange`.
+
 ### Tool execution metadata
 
 [Codex 0.179.0](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadItem.ts)

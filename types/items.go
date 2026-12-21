@@ -92,6 +92,9 @@ type FileChange struct {
 // FileChangePart is one file's change within a FileChange item.
 type FileChangePart struct {
 	Path string `json:"path"`
+	// PathURI is the provider's environment-qualified path, if reported.
+	// A nil URI leaves ownership unknown, even for an absolute Path.
+	PathURI *string `json:"pathUri,omitempty"`
 	// Kind is the current app-server operation shape. Operation remains populated
 	// as a compatibility projection for older SDK consumers and wire payloads.
 	Kind      *PatchChangeKind `json:"kind,omitempty"`
@@ -103,6 +106,8 @@ type FileChangePart struct {
 type PatchChangeKind struct {
 	Type     string  `json:"type"` // "add" | "update" | "delete"
 	MovePath *string `json:"move_path,omitempty"`
+	// MovePathURI is the provider's environment-qualified move destination.
+	MovePathURI *string `json:"movePathUri,omitempty"`
 }
 
 func (p *FileChangePart) UnmarshalJSON(data []byte) error {

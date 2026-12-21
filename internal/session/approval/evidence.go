@@ -109,14 +109,20 @@ func (o *Owner) resolveFileApproval(request *types.FileChangeApprovalRequest) bo
 func cloneFileChanges(changes []types.FileChangePart) []types.FileChangePart {
 	out := slices.Clone(changes)
 	for i := range out {
+		out[i].PathURI = cloneString(out[i].PathURI)
 		if kind := out[i].Kind; kind != nil {
 			copyKind := *kind
-			if kind.MovePath != nil {
-				move := *kind.MovePath
-				copyKind.MovePath = &move
-			}
+			copyKind.MovePath = cloneString(kind.MovePath)
+			copyKind.MovePathURI = cloneString(kind.MovePathURI)
 			out[i].Kind = &copyKind
 		}
 	}
 	return out
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	return new(*value)
 }

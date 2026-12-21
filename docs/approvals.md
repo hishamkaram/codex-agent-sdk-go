@@ -50,7 +50,7 @@ case *types.CommandExecutionApprovalRequest:
     // r.Kind, r.Command, r.Cwd, r.Reason
     // r.ApprovalID, r.EnvironmentID, r.NetworkApprovalContext
 case *types.FileChangeApprovalRequest:
-    // r.Changes: every path, operation, diff, and optional rename destination
+    // r.Changes: paths, optional environment URIs, operations and diffs
     // r.GrantRoot: optional proposed session-wide write root
 case *types.PermissionsApprovalRequest:
     // r.Permissions: exact JSON grant requested by the provider
@@ -89,6 +89,13 @@ patch-update event, before calling you.
 Missing or invalid context is denied without invoking the callback. For a
 single-file request, `Path`, `Operation`, and `Diff` remain populated for older
 callers; they cannot describe a multi-file request.
+
+Two environments can share the same display paths. If your policy requires
+a known owner, check each `PathURI` and, for moves, `Kind.MovePathURI`
+against the expected environment. Deny the request if ownership is missing
+or cannot be verified. A nil URI leaves the owner unknown, even for an
+absolute path. These [preview fields](wire-protocol.md#file-change-paths)
+grant no permission. Keep paths, URIs and diffs out of logs.
 
 If `GrantRoot` is non-nil, also review that proposed write root for the remainder
 of the session. A root-only request can have no file changes. The upstream field
