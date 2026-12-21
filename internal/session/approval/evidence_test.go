@@ -21,6 +21,8 @@ func TestFileApprovalUsesLatestPatch(t *testing.T) {
 		{"empty", `[]`, false, false},
 		{"null", `null`, false, false},
 		{"invalid shape", `{}`, false, false},
+		{"invalid path URI", `[{"path":"new.txt","pathUri":true,"kind":{"type":"add"}}]`, false, false},
+		{"invalid move URI", `[{"path":"new.txt","kind":{"type":"update","movePathUri":{}}}]`, false, false},
 		{"invalid operation", `[{"path":"new.txt","kind":{"type":"unknown"}}]`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,4 +88,37 @@ func observeNotification(t *testing.T, owner *Owner, notification jsonrpc.Notifi
 		t.Fatal(err)
 	}
 	owner.Observe(event)
+}
+
+func TestFileApprovalOwnsEnvironmentPaths(t *testing.T) {
+	t.Parallel()
+
+	const source = "env://worker-a/project/a"
+	const dest = "env://worker-a/project/b"
+	var owner Owner
+	file := &types.FileChange{Changes: []types.FileChangePart{{
+		Path: "/project/a", PathURI: new(source), Operation: "modify",
+		Kind: &types.PatchChangeKind{Type: "update", MovePath: new("/project/b"), MovePathURI: new(dest)},
+	}}}
+	owner.Observe(&types.ItemStarted{ThreadID: "thread", TurnID: "turn", ItemID: "item", Item: file})
+
+	// A subscriber can edit its event, and a callback can edit its request.
+	// Neither owns the active approval evidence.
+	change := file.Changes[0]
+	for _, caller := range []string{"subscriber", "callback"} {
+		*change.PathURI = "changed"
+		*change.Kind.MovePathURI = "changed"
+		*change.Kind.MovePath = "changed"
+
+		req := &types.FileChangeApprovalRequest{ThreadID: "thread", TurnID: "turn", ItemID: "item"}
+		if !owner.resolveFileApproval(req) || len(req.Changes) != 1 {
+			t.Fatalf("expected one file after %s mutation", caller)
+		}
+		change = req.Changes[0]
+		if change.PathURI == nil || *change.PathURI != source ||
+			change.Kind == nil || change.Kind.MovePathURI == nil || *change.Kind.MovePathURI != dest ||
+			change.Kind.MovePath == nil || *change.Kind.MovePath != "/project/b" {
+			t.Fatalf("%s mutation changed approval evidence", caller)
+		}
+	}
 }

@@ -388,6 +388,7 @@ func TestFileApprovalOrderedDispatch(t *testing.T) {
 		{"wrong turn", started, "other", 0},
 		{"completed", started + "\n" + `{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}`, "turn", 0},
 		{"decode gap", started + "\n" + `{broken`, "turn", 0},
+		{"malformed path URI", started + "\n" + `{"method":"item/fileChange/patchUpdated","params":{"threadId":"thread","turnId":"turn","itemId":"item","changes":[{"path":"proof.txt","pathUri":false,"kind":{"type":"add"}}]}}`, "turn", 0},
 		{"missing thread identity", started + "\n" + `{"method":"turn/completed","params":{"turn":{"id":"turn","status":"completed"}}}`, "turn", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -525,5 +526,113 @@ func TestFileApprovalResolvesStartedItem(t *testing.T) {
 	}
 	if len(result.Changes) != 2 || result.Changes[0].Path != "one.txt" || result.Changes[1].Path != "two.txt" {
 		t.Fatalf("approval lost file context: %s", data)
+	}
+}
+
+func TestFileApprovalEnvironmentPaths(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const original = `[{"path":"/project/a","pathUri":"env://worker-a/project/a","kind":{"type":"update","move_path":"/project/b","movePathUri":"env://worker-a/project/b"},"diff":"+fixture"}]`
+	updated := strings.ReplaceAll(original, "worker-a", "worker-b")
+	completed := `{"type":"fileChange","id":"F","status":"completed","changes":` + updated + `}`
+
+	requested := make(chan struct{})
+	captured := make(chan types.ApprovalRequest, 2)
+	opts := types.NewCodexOptions().WithApprovalCallback(func(_ context.Context, req types.ApprovalRequest) types.ApprovalDecision {
+		captured <- req
+		return types.ApprovalAccept{}
+	})
+	client, peer := setupMockClient(t, opts, func(req jsonrpc.Request) jsonrpc.Response {
+		switch req.Method {
+		case "thread/start":
+			return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"thread":{"id":"T"}}`)}
+		case "turn/start":
+			close(requested)
+			return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"turn":{"id":"U"}}`)}
+		case "thread/items/list":
+			return jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"data":[{"turnId":"U","item":` + completed + `}]}`)}
+		default:
+			return jsonrpc.Response{ID: req.ID, Error: &jsonrpc.RPCError{Code: -32601, Message: "unexpected request"}}
+		}
+	})
+	thread, err := client.StartThread(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turn *Turn
+	var runErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		turn, runErr = thread.Run(ctx, "rename", nil)
+	}()
+	t.Cleanup(func() { <-done })
+	awaitExecutionTest(t, ctx, requested)
+	peer.push(json.RawMessage(`{"method":"turn/started","params":{"threadId":"T","turnId":"U"}}`))
+	peer.push(json.RawMessage(`{"method":"item/started","params":{"threadId":"T","turnId":"U","item":{"type":"fileChange","id":"F","status":"inProgress","changes":` + original + `}}}`))
+
+	approve := func(id, owner string) {
+		t.Helper()
+		peer.push(json.RawMessage(`{"id":` + id + `,"method":"item/fileChange/requestApproval","params":{"threadId":"T","turnId":"U","itemId":"F"}}`))
+		assertApprovalReply(t, peer, id, `{"decision":"accept"}`)
+		req, ok := awaitExecutionTest(t, ctx, captured).(*types.FileChangeApprovalRequest)
+		if !ok || req.Path != "/project/a" || req.Operation != "modify" {
+			t.Fatal("missing single-file projection")
+		}
+		assertFileEnvironment(t, req.Changes, owner)
+	}
+	approve("41", "worker-a")
+	peer.push(json.RawMessage(`{"method":"item/fileChange/patchUpdated","params":{"threadId":"T","turnId":"U","itemId":"F","changes":` + updated + `}}`))
+	approve("42", "worker-b")
+	peer.push(json.RawMessage(`{"method":"item/completed","params":{"threadId":"T","turnId":"U","item":` + completed + `}}`))
+	peer.push(json.RawMessage(`{"method":"turn/completed","params":{"threadId":"T","turnId":"U","status":"completed"}}`))
+	awaitExecutionTest(t, ctx, done)
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if len(turn.Items) != 1 {
+		t.Fatalf("got %d buffered items, want one", len(turn.Items))
+	}
+	file, ok := turn.Items[0].(*types.FileChange)
+	if !ok || file.Status != "completed" {
+		t.Fatal("missing completed file change")
+	}
+	assertFileEnvironment(t, file.Changes, "worker-b")
+	var patch json.RawMessage
+	for _, event := range turn.Events {
+		if update, ok := event.(*types.FileChangePatchUpdated); ok {
+			patch = update.Changes
+		}
+	}
+	if string(patch) != updated {
+		t.Error("raw patch notification changed")
+	}
+
+	page, err := client.ListThreadItemsPage(ctx, thread.ID(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || string(page.Items[0].Item.Raw) != completed {
+		t.Fatal("raw saved item changed")
+	}
+	var saved types.FileChange
+	if err := json.Unmarshal(page.Items[0].Item.Raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	assertFileEnvironment(t, saved.Changes, "worker-b")
+}
+
+func assertFileEnvironment(t *testing.T, changes []types.FileChangePart, owner string) {
+	t.Helper()
+	if len(changes) != 1 {
+		t.Fatalf("got %d changes, want one", len(changes))
+	}
+	part := changes[0]
+	if part.Path != "/project/a" || part.PathURI == nil || *part.PathURI != "env://"+owner+"/project/a" ||
+		part.Kind == nil || part.Kind.MovePath == nil || *part.Kind.MovePath != "/project/b" ||
+		part.Kind.MovePathURI == nil || *part.Kind.MovePathURI != "env://"+owner+"/project/b" {
+		t.Errorf("expected both paths to belong to %s", owner)
 	}
 }
