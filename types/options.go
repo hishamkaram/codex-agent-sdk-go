@@ -427,6 +427,12 @@ type ThreadOptions struct {
 	// without parent traversal components. Nil inherits server configuration.
 	// A non-nil empty slice requests no additional roots.
 	AdditionalDirectories []string
+
+	// DisableImplicitProjectTrust asks StartThread to reject a start that
+	// would implicitly trust the project. Requires WithExperimentalAPI(true)
+	// and a provable native CLI. ForkThread rejects true. Accepted starts
+	// can still load instructions and run hooks.
+	DisableImplicitProjectTrust bool
 }
 
 // ResumeOptions supplies overrides when resuming a persisted thread. To

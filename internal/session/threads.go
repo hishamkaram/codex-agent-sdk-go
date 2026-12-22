@@ -21,6 +21,18 @@ type ThreadHandle struct {
 	Record   *threadexec.Record
 }
 
+// guardedStartError preserves the exact provider response for errors.As.
+// A provider can include sensitive project paths in its error message.
+type guardedStartError struct {
+	rpc *types.RPCError
+}
+
+func (e *guardedStartError) Error() string {
+	return fmt.Sprintf("thread/start: provider rejected guarded start (RPC %d)", e.rpc.Code)
+}
+
+func (e *guardedStartError) Unwrap() error { return e.rpc }
+
 // StartThread dispatches a prepared creation request and registers its result.
 func (s *Session) StartThread(ctx context.Context, request threadconfig.CreationRequest) (ThreadHandle, error) {
 	params, err := s.hooks.ThreadParams(request.Params)
@@ -32,7 +44,11 @@ func (s *Session) StartThread(ctx context.Context, request threadconfig.Creation
 		return ThreadHandle{}, fmt.Errorf("codex.Client.StartThread: %w", err)
 	}
 	if resp.Error != nil {
-		return ThreadHandle{}, types.NewRPCError(resp.Error.Code, resp.Error.Message, resp.Error.Data)
+		rpc := types.NewRPCError(resp.Error.Code, resp.Error.Message, resp.Error.Data)
+		if request.DisablesImplicitProjectTrust() {
+			return ThreadHandle{}, &guardedStartError{rpc: rpc}
+		}
+		return ThreadHandle{}, rpc
 	}
 	id, err := sdkevents.ThreadIDFromReply(resp.Result)
 	if err != nil {

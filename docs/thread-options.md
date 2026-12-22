@@ -1,12 +1,45 @@
 # Thread configuration
 
-Set thread options on `StartThread` or `ForkThread` to configure one conversation. An explicit option overrides the corresponding SDK default. If both are empty, the app-server resolves the setting. The SDK sends these options in the thread request and leaves the shared Codex configuration file alone.
+Set thread options on `StartThread` or `ForkThread` to configure one conversation. An explicit option overrides the corresponding SDK default. If both are empty, the app-server resolves the setting. The SDK sends these options in the thread request. Codex itself can persist project trust during a start.
 
 ## Working directory
 
 `Thread.Cwd()` is a snapshot from the start, resume, or fork response. It preserves the app-server's effective path spelling. A loaded resume can keep its existing cwd when the request asks for a different one. When an older peer omits cwd, the SDK falls back to the path sent in that request. A resume with no explicit cwd has no request fallback, even if the client set `WithCwd`. An explicit empty, null, or non-string cwd leaves the snapshot empty outside the strict workspace policy check.
 
 `Thread.GitDiff()` uses the snapshot as a directory on the SDK host. See [the local GitDiff requirements](commands.md#diff--threadgitdiff-local-or-clientgitdifftoremote-wire).
+
+## Preventing implicit project trust
+
+When preparing a thread before a user authorizes project trust, enable
+`WithExperimentalAPI(true)` before connecting. Request the guard on each
+fresh start that needs it.
+
+```go
+thread, err := client.StartThread(ctx, &types.ThreadOptions{
+    Cwd:                         projectDir,
+    DisableImplicitProjectTrust: true,
+})
+```
+
+If the effective permissions would cause Codex to trust the project
+implicitly, a supporting server rejects the start before creating a thread
+or granting trust. Use `errors.As` with `*types.RPCError` to inspect the
+provider response. Keep raw messages, data and probe causes out of logs.
+No handle is registered on rejection. The SDK never retries without the
+guard. Only request an ordinary start after separate authorization.
+
+The [wire check](wire-protocol.md#project-trust-guard) requires a directly
+launched native Linux binary and access to `/proc/<pid>/exe`. A missing
+experimental handshake returns `*types.FeatureNotEnabledError`. Unproven
+support returns `*types.UnsupportedProjectTrustGuardError` matching
+`codex.ErrRuntimeControlsUnsupported`. Neither sends a start request.
+Leave the option false or omit it for ordinary behavior. `ForkThread` rejects true
+and `ResumeThread` has no such option.
+
+The guard covers only implicit project trust. It preserves existing trust,
+permissions and the separate [policy check](#sandbox-and-approval-snapshots).
+An accepted start can still load project instructions and run startup hooks.
+Even an unused thread can run `SessionEnd` hooks.
 
 ## Delegating a turn
 

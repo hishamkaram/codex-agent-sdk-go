@@ -63,6 +63,8 @@ type reviewerFrame struct {
 	Params struct {
 		ThreadID string `json:"threadId"`
 		Isolated bool   `json:"isolatedDynamicTools"`
+		Guarded  bool   `json:"disableImplicitProjectTrust"`
+		Sandbox  string `json:"sandbox"`
 	} `json:"params"`
 }
 
@@ -101,6 +103,12 @@ func replyReviewerPeer(mode string, starts int, f reviewerFrame) string {
 	case "initialize":
 		return fmt.Sprintf(`{"id":%s,"result":{"userAgent":"sdk-peer","codexHome":"/fixture","platformFamily":"unix","platformOs":"linux"}}`, f.ID)
 	case "thread/start":
+		if mode == "trust" && f.Params.Guarded {
+			if f.Params.Sandbox == "danger-full-access" {
+				return fmt.Sprintf(`{"id":%s,"error":{"code":-32600,"message":"thread start would implicitly trust the project","data":{"reason":"fixture"}}}`, f.ID)
+			}
+			return fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"guarded"},"sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"on-request"}}`, f.ID)
+		}
 		if !f.Params.Isolated {
 			if mode == "overflow" && starts > 1 {
 				var requests strings.Builder

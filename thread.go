@@ -115,7 +115,9 @@ func (c *Client) validateApprovalPolicy(policy types.ApprovalPolicy) error {
 }
 
 // StartThread sends thread/start and returns a new Thread. The thread is
-// registered in the client's routing table.
+// registered in the client's routing table. When DisableImplicitProjectTrust
+// is true, StartThread requires support before sending and never retries
+// without the guard.
 func (c *Client) StartThread(ctx context.Context, opts *types.ThreadOptions) (*Thread, error) {
 	if c.session.Closed() {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", types.ErrClientClosed)
@@ -129,6 +131,11 @@ func (c *Client) StartThread(ctx context.Context, opts *types.ThreadOptions) (*T
 	request, err := threadconfig.BuildCreation(c.opts, opts, c.appServerWorkingDirectory())
 	if err != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", err)
+	}
+	if request.DisablesImplicitProjectTrust() {
+		if proofErr := c.requireProjectTrustGuard(ctx); proofErr != nil {
+			return nil, fmt.Errorf("codex.Client.StartThread: %w", proofErr)
+		}
 	}
 	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
 		return nil, fmt.Errorf("codex.Client.StartThread: %w", compatErr)
@@ -186,6 +193,9 @@ func (c *Client) ForkThread(ctx context.Context, sourceThreadID string, opts *ty
 	request, err := threadconfig.BuildCreation(c.opts, opts, c.appServerWorkingDirectory())
 	if err != nil {
 		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", err)
+	}
+	if request.DisablesImplicitProjectTrust() {
+		return nil, nil, fmt.Errorf("codex.Client.ForkThread: DisableImplicitProjectTrust requires StartThread")
 	}
 	if compatErr := c.session.ValidateMCPStartupReadiness(request.MCPStartupReadiness); compatErr != nil {
 		return nil, nil, fmt.Errorf("codex.Client.ForkThread: %w", compatErr)

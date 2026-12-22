@@ -57,7 +57,17 @@ type CreationRequest struct {
 	MCPStartupReadiness types.MCPStartupReadiness
 }
 
-// BuildCreation builds the common start and fork request fields.
+const projectTrustGuard = "disableImplicitProjectTrust"
+
+// DisablesImplicitProjectTrust reads the requested guard from the actual
+// payload, so the decision to require proof cannot drift from what is sent.
+func (r CreationRequest) DisablesImplicitProjectTrust() bool {
+	_, present := r.Params[projectTrustGuard]
+	return present
+}
+
+// BuildCreation builds the start and fork request fields. Only a fresh start
+// can use the project trust guard.
 func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appServerCwd string) (CreationRequest, error) {
 	if defaults == nil {
 		defaults = &types.CodexOptions{}
@@ -91,6 +101,9 @@ func BuildCreation(defaults *types.CodexOptions, opts *types.ThreadOptions, appS
 	}
 	if policyErr := policy.apply(params); policyErr != nil {
 		return CreationRequest{}, policyErr
+	}
+	if opts.DisableImplicitProjectTrust {
+		params[projectTrustGuard] = true
 	}
 	if opts.ThreadSource != "" {
 		params["threadSource"] = opts.ThreadSource
