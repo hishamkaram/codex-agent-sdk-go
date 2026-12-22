@@ -90,3 +90,15 @@ func (c *Client) requireTurnProgram(ctx context.Context, program types.CyberAcce
 func (c *Client) requireConnectedSchema(ctx context.Context, feature runtimeprobe.SchemaFeature) error {
 	return c.session.RequireSchema(ctx, feature, ErrRuntimeControlsUnsupported, runtimeFeatureDiscoveryTimeout)
 }
+
+func (c *Client) requireProjectTrustGuard(ctx context.Context) error {
+	err := c.requireConnectedSchema(ctx, runtimeprobe.SchemaFeature{
+		Method: "thread/start", Name: "disableImplicitProjectTrust", Supported: runtimeprobe.SupportsProjectTrustGuard,
+	})
+	if err == nil || types.IsFeatureNotEnabledError(err) || errors.Is(err, types.ErrClientClosed) ||
+		errors.Is(err, types.ErrClientNotConnected) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	// Generation and decoding errors also mean support could not be proved.
+	return &types.UnsupportedProjectTrustGuardError{Cause: errors.Join(ErrRuntimeControlsUnsupported, err)}
+}

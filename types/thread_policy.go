@@ -65,3 +65,22 @@ func (e *ThreadReviewerMismatchError) Error() string {
 	}
 	return fmt.Sprintf("codex: thread %q reported a different approvalsReviewer than requested (%q)", e.ThreadID, e.Requested)
 }
+
+// UnsupportedProjectTrustGuardError means the connected CLI could not prove
+// support for disableImplicitProjectTrust. No thread/start was sent.
+type UnsupportedProjectTrustGuardError struct {
+	Cause error
+}
+
+// Error omits probe paths and schema contents.
+func (*UnsupportedProjectTrustGuardError) Error() string {
+	return "thread/start: cannot verify disableImplicitProjectTrust support on the connected Codex runtime"
+}
+
+// Unwrap preserves the underlying probe error for programmatic inspection.
+func (e *UnsupportedProjectTrustGuardError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}

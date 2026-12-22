@@ -109,7 +109,10 @@ affected paths.
   the wire response from the request method and validates the callback decision.
 - **Thread options.** The [thread config builder](../internal/threadconfig/config.go)
   combines defaults and per-call options into a fresh request. Start and fork
-  share MCP and workspace-write configuration. Resume uses only its supported
+  share MCP and workspace-write configuration. Only a fresh start can
+  request the [project trust guard](thread-options.md#preventing-implicit-project-trust).
+  The Client requires [connected schema proof](../internal/runtimeprobe/project_trust.go)
+  before dispatch. Resume uses only its supported
   overrides so the server can restore saved workspace-write policy. The
   [workspace check](../internal/threadconfig/workspace_write.go) always verifies
   explicit roots and network access. The [creation policy check](../internal/threadconfig/policy.go)

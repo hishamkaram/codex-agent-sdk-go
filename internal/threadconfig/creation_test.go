@@ -203,3 +203,12 @@ func TestIsolatedReviewerReadbackRejectsAmbiguousKeysAndInheritedSources(t *test
 		}
 	}
 }
+
+func TestBuildThreadStartParamsProjectTrust(t *testing.T) {
+	t.Parallel()
+	opts := &types.ThreadOptions{Cwd: "/fixture", DisableImplicitProjectTrust: true}
+	assertThreadConfigJSON(t, requireThreadStartParams(t, nil, opts),
+		`{"cwd":"/fixture","disableImplicitProjectTrust":true}`)
+	opts.DisableImplicitProjectTrust = false
+	assertThreadConfigJSON(t, requireThreadStartParams(t, nil, opts), `{"cwd":"/fixture"}`)
+}

@@ -1,7 +1,6 @@
 package runtimeprobe
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"slices"
 )
@@ -11,18 +10,18 @@ import (
 func SupportsIsolatedReviewer(root string) (bool, error) {
 	for _, check := range []struct {
 		path    string
-		matches func(reviewerSchema) bool
+		matches func(methodSchema) bool
 	}{
-		{"v2/ThreadStartParams.json", func(s reviewerSchema) bool { return reviewerParams(s.runtimeObjectSchema) && s.hasFunction() }},
+		{"v2/ThreadStartParams.json", func(s methodSchema) bool { return reviewerParams(s.runtimeObjectSchema) && s.hasFunction() }},
 		{"v2/ThreadStartResponse.json", reviewerStartResponse},
-		{"ClientRequest.json", func(s reviewerSchema) bool { return s.binds("thread/start", "ThreadStartParams", reviewerParams) }},
-		{"ServerRequest.json", func(s reviewerSchema) bool {
+		{"ClientRequest.json", func(s methodSchema) bool { return s.binds("thread/start", "ThreadStartParams", reviewerParams) }},
+		{"ServerRequest.json", func(s methodSchema) bool {
 			return s.binds("item/tool/call", "DynamicToolCallParams", reviewerCallParams)
 		}},
-		{"DynamicToolCallParams.json", func(s reviewerSchema) bool { return reviewerCallParams(s.runtimeObjectSchema) }},
+		{"DynamicToolCallParams.json", func(s methodSchema) bool { return reviewerCallParams(s.runtimeObjectSchema) }},
 		{"DynamicToolCallResponse.json", reviewerCallResponse},
 	} {
-		var schema reviewerSchema
+		var schema methodSchema
 		if found, err := readRuntimeSchema(filepath.Join(root, check.path), &schema); err != nil || !found {
 			return false, err
 		}
@@ -31,38 +30,6 @@ func SupportsIsolatedReviewer(root string) (bool, error) {
 		}
 	}
 	return true, nil
-}
-
-type reviewerSchema struct {
-	runtimeObjectSchema
-	OneOf       []runtimeObjectSchema   `json:"oneOf"`
-	AnyOf       []runtimePropertySchema `json:"anyOf"`
-	Definitions map[string]struct {
-		runtimeObjectSchema
-		OneOf []runtimeObjectSchema `json:"oneOf"`
-	} `json:"definitions"`
-}
-
-func (s reviewerSchema) binds(method, params string, valid func(runtimeObjectSchema) bool) bool {
-	if !valid(s.Definitions[params].runtimeObjectSchema) {
-		return false
-	}
-	found := false
-	for _, variant := range s.OneOf {
-		var name runtimePropertySchema
-		if json.Unmarshal(variant.Properties["method"], &name) != nil || !slices.Contains(name.Enum, method) {
-			continue
-		}
-		if found || !equalStringSet(variant.Required, []string{"id", "method", "params"}) || !objectSchemaMatches(variant,
-			runtimePropertyExpectation{name: "id", required: true, ref: "#/definitions/RequestId"},
-			runtimePropertyExpectation{name: "method", required: true, types: []string{"string"}, enum: []string{method}},
-			runtimePropertyExpectation{name: "params", required: true, ref: "#/definitions/" + params},
-		) {
-			return false
-		}
-		found = true
-	}
-	return found
 }
 
 func reviewerParams(p runtimeObjectSchema) bool {
@@ -76,7 +43,7 @@ func reviewerParams(p runtimeObjectSchema) bool {
 	)
 }
 
-func (s reviewerSchema) hasFunction() bool {
+func (s methodSchema) hasFunction() bool {
 	for _, fn := range s.Definitions["DynamicToolSpec"].OneOf {
 		if equalStringSet(fn.Required, []string{"description", "inputSchema", "name", "type"}) && string(fn.Properties["inputSchema"]) == "true" &&
 			objectSchemaMatches(fn, requiredTypedProperty("name", "string"), requiredTypedProperty("description", "string"),
@@ -87,7 +54,7 @@ func (s reviewerSchema) hasFunction() bool {
 	return false
 }
 
-func reviewerStartResponse(s reviewerSchema) bool {
+func reviewerStartResponse(s methodSchema) bool {
 	return objectSchemaMatches(s.runtimeObjectSchema,
 		optionalTypedProperty("isolatedDynamicTools", "boolean"),
 		runtimePropertyExpectation{name: "thread", required: true, ref: "#/definitions/Thread"}) &&
@@ -99,7 +66,7 @@ func reviewerCallParams(p runtimeObjectSchema) bool {
 		objectSchemaMatches(p, requiredTypedProperty("threadId", "string"), requiredTypedProperty("turnId", "string"), requiredTypedProperty("callId", "string"), requiredTypedProperty("tool", "string"))
 }
 
-func reviewerCallResponse(s reviewerSchema) bool {
+func reviewerCallResponse(s methodSchema) bool {
 	const name = "DynamicToolCallContentItems"
 	if !slices.ContainsFunc(s.AnyOf, func(v runtimePropertySchema) bool { return v.Ref == "#/definitions/"+name }) {
 		return false

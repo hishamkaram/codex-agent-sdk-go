@@ -35,7 +35,7 @@ field names preferred in this order: flat > nested.
 |---|---|---|---|
 | `initialize` | `{clientInfo:{name,version,title?},capabilities:{experimentalApi,optOutNotificationMethods?}}` | `{userAgent,codexHome,platformFamily,platformOs}` | `Client.Connect` |
 | `initialized` (notification) | none | — | `Client.Connect` |
-| `thread/start` | `{cwd?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.StartThread` |
+| `thread/start` | `{cwd?,disableImplicitProjectTrust?,model?,sandbox?,approvalPolicy?,approvalsReviewer?,serviceTier?,config?,threadSource?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.StartThread` |
 | `thread/start` (isolated, experimental) | `{isolatedDynamicTools:true,ephemeral:true,environments:[],baseInstructions,developerInstructions,dynamicTools,model?,sandbox?,approvalPolicy?}` | `{isolatedDynamicTools:true,thread:{id,ephemeral:true,…},…}` | [`Client.StartIsolatedReviewer`](thread-options.md#isolated-reviewer) |
 | `thread/unsubscribe` | `{threadId}` | `{status}` | Cleanup after rejected reviewer readback with a clear, unregistered ID |
 | `thread/resume` | `{threadId,cwd?,approvalsReviewer?,serviceTier?,config?}` | `{thread:{id,…},model,cwd,sandbox,approvalPolicy,approvalsReviewer,serviceTier}` | `Client.ResumeThread` |
@@ -97,6 +97,22 @@ Start, fork and resume use top-level `approvalsReviewer` in both directions.
 The SDK omits the field unless explicitly set and verifies any explicit
 selection against the reply. See [approval reviewer](thread-options.md#approval-reviewer)
 for accepted values, aliases and legacy peers.
+
+### Project trust guard
+
+The [start-only option](thread-options.md#preventing-implicit-project-trust)
+sends the top-level boolean `disableImplicitProjectTrust: true` on
+`thread/start`. Other requests omit it.
+[Codex 0.180.0-alpha.19](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.19/codex-rs/app-server/README.md#project-trust)
+exposes the field only in experimental schemas. Codex 0.179.0 lacks it.
+Older providers can silently ignore unknown keys.
+
+Before sending, the SDK requires the connection's `experimentalApi` opt-in
+and verifies the optional boolean in both `v2/ThreadStartParams.json`
+and the `ClientRequest.json` definition bound to `thread/start`. Successful
+proof is cached for that connection and checked against its running
+executable. A schema establishes the declared request shape. The provider
+still decides effective permissions and enforces the guard.
 
 ### Thread policy readback
 
