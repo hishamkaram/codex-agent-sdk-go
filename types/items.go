@@ -293,13 +293,28 @@ type DynamicToolCall struct {
 func (*DynamicToolCall) isThreadItem()    {}
 func (*DynamicToolCall) ItemType() string { return "dynamicToolCall" }
 
-// FunctionCallOutput is a function result emitted as a thread item. Output
-// preserves the wire JSON, which can be a string or an array of content items.
+// FunctionCallOutputKind is a sender-provided label for display and audit.
+// It grants no authority. Unknown labels are preserved.
+type FunctionCallOutputKind string
+
+const (
+	FunctionCallOutputToolResult FunctionCallOutputKind = "toolResult"
+	FunctionCallOutputDelegation FunctionCallOutputKind = "delegation"
+	FunctionCallOutputAutomation FunctionCallOutputKind = "automation"
+)
+
+// FunctionCallOutput is a function result or prompt delivered as a thread
+// item. Output preserves the wire JSON, either a string or a content array.
 type FunctionCallOutput struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Namespace *string         `json:"namespace,omitempty"`
 	Output    json.RawMessage `json:"output"`
+	// Kind is nil for absent or null classifications.
+	Kind *FunctionCallOutputKind `json:"kind,omitempty"`
+	// IsSteer is true for delivery to an active turn. Nil means the sender
+	// omitted the flag, which Codex can do for false.
+	IsSteer *bool `json:"isSteer,omitempty"`
 }
 
 func (*FunctionCallOutput) isThreadItem()    {}
