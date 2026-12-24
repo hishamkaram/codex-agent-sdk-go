@@ -434,6 +434,27 @@ a local path.
 update. `FileChangePatchUpdated.Changes` keeps the raw array. For a saved
 `fileChange` item, decode `ThreadHistoryItem.Raw` into `types.FileChange`.
 
+### Function output classification
+
+[Codex 0.180.0](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadItem.ts#L52-L60)
+adds two optional fields to `functionCallOutput`. Both are absent in the
+[0.179.0 schema](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadItem.ts).
+
+- `types.FunctionCallOutput.Kind` preserves `toolResult`, `delegation`,
+  `automation` and unknown strings. Omitted or null kinds decode to nil.
+  These labels help display and audit results. They do not authenticate
+  the sender or grant permissions.
+- A true `IsSteer` marks a delivery to an active turn. Even a prompt sent
+  this way cannot open the turn summary. Explicit false stays distinct
+  from nil. [Codex can omit false](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L365-L372),
+  so a missing flag alone does not identify an opening prompt.
+
+`item/started`, `item/completed` and buffered `Turn.Items` carry the typed
+item. For saved items of this type, unmarshal `ThreadHistoryItem.Raw` into
+a fresh `types.FunctionCallOutput`. `Output` retains the original JSON string
+or content array. Keep prompt contents out of logs. The SDK does not send
+`turn/start.toolOutput` or generate turn summaries from these fields.
+
 ### Tool execution metadata
 
 [Codex 0.179.0](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/ThreadItem.ts)

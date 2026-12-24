@@ -2,6 +2,7 @@ package events
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
@@ -129,10 +130,17 @@ func TestParseItem_FunctionCallOutput(t *testing.T) {
 		output    string
 		namespace string
 		field     string
+		kind      *types.FunctionCallOutputKind
+		isSteer   *bool
 	}{
 		{name: "text", output: `"plain result"`},
 		{name: "content", output: `[ {"type":"input_text","text":"structured result"} ]`, namespace: "tools", field: `,"namespace":"tools"`},
 		{name: "null namespace", output: `[]`, field: `,"namespace":null`},
+		{name: "delegation steer", output: `"follow up"`, field: `,"kind":"delegation","isSteer":true`, kind: new(types.FunctionCallOutputDelegation), isSteer: new(true)},
+		{name: "automation", output: `"task"`, field: `,"kind":"automation","isSteer":false`, kind: new(types.FunctionCallOutputAutomation), isSteer: new(false)},
+		{name: "tool result", output: `[ {"type":"input_text","text":"done"} ]`, field: `,"kind":"toolResult"`, kind: new(types.FunctionCallOutputToolResult)},
+		{name: "unclassified steer", output: `"note"`, field: `,"kind":null,"isSteer":true`, isSteer: new(true)},
+		{name: "future kind", output: `[]`, field: `,"kind":"futureKind"`, kind: new(types.FunctionCallOutputKind("futureKind"))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -148,6 +156,9 @@ func TestParseItem_FunctionCallOutput(t *testing.T) {
 			if tc.namespace == "" && output.Namespace != nil ||
 				tc.namespace != "" && (output.Namespace == nil || *output.Namespace != tc.namespace) {
 				t.Fatalf("namespace = %v, want %q", output.Namespace, tc.namespace)
+			}
+			if !reflect.DeepEqual(output.Kind, tc.kind) || !reflect.DeepEqual(output.IsSteer, tc.isSteer) {
+				t.Errorf("function output metadata did not match fixture%s", tc.field)
 			}
 		})
 	}
