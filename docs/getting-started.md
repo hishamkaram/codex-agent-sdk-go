@@ -72,8 +72,10 @@ turn2, _ := thread.Run(ctx, "Now multiply by 5.", nil)
 fmt.Println(turn2.FinalResponse)
 ```
 
-`Thread.Run` is buffered — it blocks until `turn/completed`. For
-streaming (deltas as they arrive), use `Thread.RunStreamed`.
+`Thread.Run` buffers the turn. Check its error and the turn status before
+using `FinalResponse`. A later progress note leaves the final answer intact.
+See [how the SDK selects an answer](wire-protocol.md#buffered-final-response).
+For streaming deltas, use `Thread.RunStreamed`.
 
 Provider-created child threads do not have an SDK `Thread` handle. Subscribe
 with `Client.SubscribeThreadEvents` to receive their typed activity and output,

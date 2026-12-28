@@ -14,6 +14,8 @@ public options, events and errors and imports no SDK internals.
   shutdown, and dispatch of prepared thread lifecycle requests through registry
   updates. Its [approval owner](../internal/session/approval) captures file
   evidence and runs the callback and denial lanes.
+- [finalresponse](../internal/finalresponse) selects answer text from the
+  completed items that `Thread.Run` receives. Each run owns its selection.
 - [threadexec](../internal/threadexec) owns the canonical thread registry, execution records, and operation lifetimes.
 - [threadconfig](../internal/threadconfig) builds thread and turn requests and
   checks sandbox, approval, workspace, reviewer and tier settings in thread replies.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/commands"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/finalresponse"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/jsonrpc"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/runtimeprobe"
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/session"
@@ -96,8 +97,11 @@ type Turn struct {
 	Items          []types.ThreadItem
 	Events         []types.ThreadEvent
 	Usage          types.TokenUsage
-	UsageAvailable bool   // Usage was measured for this turn, including a measured zero.
-	FinalResponse  string // text of the last completed AgentMessage
+	UsageAvailable bool // Usage was measured for this turn, including a measured zero.
+	// FinalResponse preserves the last nonblank completed final_answer,
+	// falling back to the last nonblank unphased message. Blank-only
+	// answers use the same phase order. Other phases never qualify.
+	FinalResponse string
 }
 
 // Run is a buffered convenience wrapper over RunStreamed. It blocks until
@@ -109,6 +113,7 @@ func (t *Thread) Run(ctx context.Context, prompt string, opts *types.RunOptions)
 		return nil, err
 	}
 	turn := &Turn{ID: op.AckID(), ThreadID: t.id}
+	var answer finalresponse.Selection
 	var turnErr error
 	for ev := range events {
 		turn.Events = append(turn.Events, ev)
@@ -117,9 +122,7 @@ func (t *Thread) Run(ctx context.Context, prompt string, opts *types.RunOptions)
 			turn.ID = e.TurnID
 		case *types.ItemCompleted:
 			turn.Items = append(turn.Items, e.Item)
-			if msg, ok := e.Item.(*types.AgentMessage); ok {
-				turn.FinalResponse = msg.Text
-			}
+			answer = answer.With(e.Item)
 		case *types.TurnCompleted:
 			turn.Status = e.Status
 			if turn.ID != "" && e.TurnID == turn.ID {
@@ -130,6 +133,7 @@ func (t *Thread) Run(ctx context.Context, prompt string, opts *types.RunOptions)
 			turnErr = types.NewRPCError(-1, e.Message, nil)
 		}
 	}
+	turn.FinalResponse = answer.Text()
 	usage, available, completed := t.record.Final(op)
 	turn.Usage, turn.UsageAvailable = usage, available
 	if ctx.Err() != nil {

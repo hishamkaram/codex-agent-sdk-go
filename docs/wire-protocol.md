@@ -479,6 +479,20 @@ Wire field is `text`. The struct exposes `Text string` with JSON tag
 `"text"`. `AgentMessage` additionally carries `ID`, `Phase`, and
 `MemoryCitation`.
 
+### Buffered final response
+
+`Thread.Run` selects `Turn.FinalResponse` from completed agent messages.
+It uses the last nonblank `final_answer`, then the last nonblank message
+with an empty phase (including omitted and null phases on older peers).
+If all candidates are blank, it uses the same phase order and takes the
+last match. The returned text keeps its original whitespace.
+
+[Codex 0.180.0 message phases](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/typescript/MessagePhase.ts)
+also include `commentary` and `partial_answer`. Neither qualifies as a
+final response. Unknown nonempty phases also stay out of the selection.
+Without an eligible message, `FinalResponse` is empty. All delivered
+messages retain their order in `Turn.Items` and `Turn.Events`.
+
 ### `UserMessage.Content` is an ARRAY of parts
 
 ```json
