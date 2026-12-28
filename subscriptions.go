@@ -4,14 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"sync"
 
 	"github.com/hishamkaram/codex-agent-sdk-go/internal/session"
+	"github.com/hishamkaram/codex-agent-sdk-go/internal/subscription"
 	"github.com/hishamkaram/codex-agent-sdk-go/types"
 )
-
-const maxThreadEventSubscriptionBuffer = 4096
 
 // ErrThreadEventStreamGap marks a subscription that is no longer complete,
 // because its buffer overflowed, an inbound frame or notification could not be
@@ -124,169 +121,85 @@ func (e *ThreadEventSourceGapError) Unwrap() []error {
 	return []error{ErrThreadEventStreamGap, e.Cause}
 }
 
-type threadEventSubscriber struct {
-	mu            sync.Mutex
-	events        chan ThreadEventEnvelope
-	done          chan struct{}
-	eventCapacity int
-	closed        bool
-}
-
-func newThreadEventSubscriber(buffer int) *threadEventSubscriber {
-	return &threadEventSubscriber{
-		// The reserved slot guarantees that overflow can be reported without
-		// blocking the app-server dispatcher.
-		events:        make(chan ThreadEventEnvelope, buffer+1),
-		done:          make(chan struct{}),
-		eventCapacity: buffer,
-	}
-}
-
-func (s *threadEventSubscriber) deliver(event ThreadEventEnvelope) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return false
-	}
-	if len(s.events) >= s.eventCapacity {
-		s.events <- ThreadEventEnvelope{
-			ThreadID: event.ThreadID,
-			Err: &ThreadEventStreamGapError{
-				ThreadID: event.ThreadID,
-				Buffer:   s.eventCapacity,
-			},
-		}
-		s.closed = true
-		close(s.events)
-		close(s.done)
-		return false
-	}
-	s.events <- event
-	return true
-}
-
-func (s *threadEventSubscriber) close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return
-	}
-	s.closed = true
-	close(s.events)
-	close(s.done)
-}
-
-func (s *threadEventSubscriber) fail(event ThreadEventEnvelope) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return false
-	}
-	// One slot is reserved beyond eventCapacity for this terminal record.
-	s.events <- event
-	s.closed = true
-	close(s.events)
-	close(s.done)
-	return true
-}
-
 // SubscribeThreadEvents streams parsed notifications for every provider
 // thread, including child threads that have no SDK Thread handle. Delivery is
 // FIFO. The context or Client.Close ends the subscription cleanly; unexpected
 // provider event-source closure emits a terminal gap before closing.
 func (c *Client) SubscribeThreadEvents(ctx context.Context, buffer int) (<-chan ThreadEventEnvelope, error) {
-	if ctx == nil {
-		return nil, fmt.Errorf("codex.Client.SubscribeThreadEvents: context is required")
-	}
-	if buffer < 1 || buffer > maxThreadEventSubscriptionBuffer {
-		return nil, fmt.Errorf("codex.Client.SubscribeThreadEvents: buffer must be between 1 and %d", maxThreadEventSubscriptionBuffer)
-	}
-	subscriber := newThreadEventSubscriber(buffer)
-	var id uint64
-	if err := c.session.WithReady(func() {
-		id = c.subscriptions.add(subscriber)
-	}); err != nil {
-		subscriber.close()
+	events, err := c.subscriptions.threads.Subscribe(ctx, buffer, c.session.WithReady)
+	if err != nil {
 		return nil, fmt.Errorf("codex.Client.SubscribeThreadEvents: %w", err)
 	}
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			c.subscriptions.remove(id, subscriber)
-		case <-subscriber.done:
-		}
-	}()
-	return subscriber.events, nil
+	return events, nil
 }
 
-// threadSubscriptions owns the concrete public queues. Enrollment runs
-// under Session's readiness lock, then under this registry's own lock.
-type threadSubscriptions struct {
-	mu      sync.Mutex
-	entries map[uint64]*threadEventSubscriber
-	nextID  uint64
+// ErrModelListStreamGap means a change may have been lost. Resubscribe
+// before refreshing all cached inventories on a ready connection.
+var ErrModelListStreamGap = errors.New("codex model list stream gap")
+
+// ModelListChange identifies the current default provider. A non-nil Err
+// marks a terminal gap matching ErrModelListStreamGap, with no provider ID.
+type ModelListChange struct {
+	ModelProvider string
+	Err           error
 }
 
-func (s *threadSubscriptions) add(subscriber *threadEventSubscriber) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries == nil {
-		s.entries = make(map[uint64]*threadEventSubscriber)
+// SubscribeModelListChanges observes model/list/changed in FIFO order.
+// Subscribe before listing the default provider. Older peers and peers
+// honoring an opt-out can remain silent. Registration is local and does
+// not change the handshake, refresh the cache or prove peer support.
+//
+// buffer must be between 1 and 4096. Cancellation or Client.Close ends
+// delivery cleanly. Overflow, malformed changes, undecodable frames and
+// unexpected source loss append one terminal gap before closing.
+func (c *Client) SubscribeModelListChanges(ctx context.Context, buffer int) (<-chan ModelListChange, error) {
+	changes, err := c.subscriptions.models.Subscribe(ctx, buffer, c.session.WithReady)
+	if err != nil {
+		return nil, fmt.Errorf("codex.Client.SubscribeModelListChanges: %w", err)
 	}
-	s.nextID++
-	s.entries[s.nextID] = subscriber
-	return s.nextID
+	return changes, nil
 }
 
-func (s *threadSubscriptions) snapshot() map[uint64]*threadEventSubscriber {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return maps.Clone(s.entries)
+// clientSubscriptions projects dispatcher events into public stream values.
+type clientSubscriptions struct {
+	threads subscription.Registry[ThreadEventEnvelope]
+	models  subscription.Registry[ModelListChange]
 }
 
-func (s *threadSubscriptions) Publish(threadID string, event types.ThreadEvent) {
-	envelope := ThreadEventEnvelope{ThreadID: threadID, Event: event}
-	for id, subscriber := range s.snapshot() {
-		if !subscriber.deliver(envelope) {
-			s.remove(id, subscriber)
+func (s *clientSubscriptions) Publish(threadID string, event types.ThreadEvent) {
+	s.threads.Publish(ThreadEventEnvelope{ThreadID: threadID, Event: event}, func(buffer int) ThreadEventEnvelope {
+		return ThreadEventEnvelope{
+			ThreadID: threadID,
+			Err:      &ThreadEventStreamGapError{ThreadID: threadID, Buffer: buffer},
 		}
-	}
+	})
 }
 
-func (s *threadSubscriptions) Fail(gap session.Gap) {
+func (s *clientSubscriptions) PublishModelListChange(provider string) {
+	s.models.Publish(ModelListChange{ModelProvider: provider}, func(buffer int) ModelListChange {
+		return ModelListChange{Err: fmt.Errorf("%w: buffer %d exhausted", ErrModelListStreamGap, buffer)}
+	})
+}
+
+func (s *clientSubscriptions) Fail(gap session.Gap) {
 	event := ThreadEventEnvelope{ThreadID: gap.ThreadID}
 	switch gap.Kind {
+	case session.ModelListGap:
+		s.models.Fail(ModelListChange{Err: fmt.Errorf("%w: invalid notification: %w", ErrModelListStreamGap, gap.Cause)})
+		return
 	case session.FrameGap:
+		s.models.Fail(ModelListChange{Err: fmt.Errorf("%w: undecodable inbound frame", ErrModelListStreamGap)})
 		event.Err = &ThreadEventFrameGapError{Cause: gap.Cause}
 	case session.ParseGap:
 		event.Err = &ThreadEventParseGapError{ThreadID: gap.ThreadID, Method: gap.Method, Cause: gap.Cause}
 	case session.SourceGap:
+		s.models.Fail(ModelListChange{Err: fmt.Errorf("%w: event source closed", ErrModelListStreamGap)})
 		event.Err = &ThreadEventSourceGapError{Cause: gap.Cause}
 	}
-	for id, subscriber := range s.snapshot() {
-		if subscriber.fail(event) {
-			s.remove(id, subscriber)
-		}
-	}
+	s.threads.Fail(event)
 }
 
-func (s *threadSubscriptions) Close() {
-	s.mu.Lock()
-	subscribers := s.entries
-	s.entries = nil
-	s.mu.Unlock()
-
-	for _, subscriber := range subscribers {
-		subscriber.close()
-	}
-}
-
-func (s *threadSubscriptions) remove(id uint64, subscriber *threadEventSubscriber) {
-	s.mu.Lock()
-	if current := s.entries[id]; current == subscriber {
-		delete(s.entries, id)
-	}
-	s.mu.Unlock()
-	subscriber.close()
+func (s *clientSubscriptions) Close() {
+	s.threads.Close()
+	s.models.Close()
 }

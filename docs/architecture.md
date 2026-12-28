@@ -14,6 +14,8 @@ public options, events and errors and imports no SDK internals.
   shutdown, and dispatch of prepared thread lifecycle requests through registry
   updates. Its [approval owner](../internal/session/approval) captures file
   evidence and runs the callback and denial lanes.
+- [finalresponse](../internal/finalresponse) selects answer text from the
+  completed items that `Thread.Run` receives. Each run owns its selection.
 - [threadexec](../internal/threadexec) owns the canonical thread registry, execution records, and operation lifetimes.
 - [threadconfig](../internal/threadconfig) builds thread and turn requests and
   checks sandbox, approval, workspace, reviewer and tier settings in thread replies.
@@ -27,11 +29,12 @@ public options, events and errors and imports no SDK internals.
   by the client and the [hook shim](../cmd/codex-sdk-hook-shim).
 - [log](../internal/log) wraps injected zap loggers for SDK packages.
 
-The root [subscription registry](../subscriptions.go) owns its typed queues.
-Session publishes to them synchronously, and enrollment shares Session's
-readiness lock. Internal packages depend on values in `types` and on the
-lower-level packages above. The root projects internal results into public
-types.
+The root [subscription sink](../subscriptions.go) maps session events and
+gaps to public values. Each stream family has its own [bounded registry](../internal/subscription/registry.go)
+that owns queue membership, delivery and closure. Session publishes
+synchronously, and enrollment shares Session's readiness lock. Internal
+packages depend on values in `types` and on the lower-level packages above.
+The root projects internal results into public types.
 
 ## Change map
 
@@ -40,7 +43,7 @@ and guides in the map show the corresponding public use cases.
 
 | Task | Owner, state and boundary | Focused checks and consumers |
 | --- | --- | --- |
-| Connect, close, route or subscribe | [Session](../internal/session/session.go) owns connection attempts and teardown. Its [dispatcher](../internal/session/dispatch.go) applies ordered messages and delivers events to the public [subscription registry](../subscriptions.go). | [Checks](#client-lifecycle-and-subscriptions). See the [streaming example](../examples/streaming/main.go). |
+| Connect, close, route or subscribe | [Session](../internal/session/session.go) owns connection attempts and teardown. Its [dispatcher](../internal/session/dispatch.go) applies ordered messages and delivers events to the public [subscription sink](../subscriptions.go). | [Checks](#client-lifecycle-and-subscriptions). See the [streaming example](../examples/streaming/main.go). |
 | Start, resume, fork, run, or control a thread | [The thread registry](../internal/threadexec/registry.go) owns one [execution record](../internal/threadexec/record.go) per canonical provider thread ID. Handles share admission and lifecycle evidence. Stream readers own bounded consumption. [Thread commands](../thread.go) use the same handle, and [background terminal controls](../internal/commands/terminals.go) send exact provider IDs through the Client's RPC session. | [Checks](#threads-and-turn-controls). See [commands](commands.md), the [fork example](../examples/fork/main.go) and [MCP example](../examples/with_mcp/main.go). |
 | Frame, correlate, parse or reply | [LineWriter](../internal/jsonrpc/framing.go) owns frame serialization. [Demux](../internal/jsonrpc/demux.go) owns pending requests by ID. [Approval parsing and encoding](../internal/events/approvals.go) are protocol translations. The ordered dispatcher captures file-approval context. The [approval owner](../internal/session/approval/worker.go) runs callbacks and replies on the matching request ID. | [Checks](#framing-and-approvals). See [wire protocol](wire-protocol.md), [approvals](approvals.md) and the [approval example](../examples/with_approvals/main.go). |
 | Change a public event, option, usage counter, error, or history record | [types](../types) defines the public values. [The parser](../internal/events/parser.go) maps notifications and preserves unknown shapes. [Usage parsing](../internal/events/parser_lifecycle.go) reads provider snapshots. Thread.Run assembles the buffered result ([turn.go](../turn.go)), and [history](../internal/threadhistory) reads persisted records by RPC. | [Checks](#public-types-and-history). See the [wire protocol guide](wire-protocol.md) and [streaming example](../examples/streaming/main.go). |
@@ -55,7 +58,7 @@ and guides in the map show the corresponding public use cases.
 
 ```bash
 go test -race -short ./internal/session/...
-go test -race -short . -run 'Test(Client_.*Connect|Client_Close|SubscribeThreadEvents)'
+go test -race -short . -run 'Test(Client_.*Connect|Client_Close|SubscribeThreadEvents|SubscribeModelListChanges|ModelListChange)'
 ```
 
 #### Threads and turn controls
@@ -205,14 +208,17 @@ within the caller's `Close` context.
 
 Subscription registration checks readiness and inserts under the session
 lifecycle lock. Source loss changes readiness under that lock before it fails
-current subscribers. Recoverable frame or parse gaps end current subscriptions
-and keep enrollment available. Intentional shutdown closes queues cleanly.
+current subscribers. Undecodable frames end both subscription families.
+A parse gap ends only the affected family and leaves enrollment available.
+[Model list changes](commands.md#model-list-changes) have no thread identity.
+The dispatcher routes them before processing thread or approval evidence.
+Intentional shutdown closes queues cleanly.
 
 Active operation streams have a 256-event queue with matching terminal
 evidence retained separately. Client-wide subscriptions have independent
-buffers. An overflow, undecodable frame, failed thread notification parse, or
-unexpected source close yields a terminal gap for affected subscribers.
-Intentional client shutdown closes subscriptions normally.
+buffers. Each queue reserves one extra slot for a terminal gap. Overflow
+ends only that subscription. Cancellation removes the queue under the
+same registry lock that protects delivery and closure.
 
 [Isolated reviewer](thread-options.md#isolated-reviewer) starts use a
 separate [request and readback](../internal/threadconfig/reviewer.go).
@@ -266,7 +272,7 @@ the active turn. A failed partial stdin frame closes the connection.
 | `Thread.Run` / `Thread.RunStreamed` on the SAME thread | Serialized by provider thread ID across handles |
 | `Thread.Run` / `Thread.RunStreamed` on DIFFERENT threads of one Client | Yes — they share the dispatcher but have independent operation streams |
 | `Thread.Interrupt` | Yes |
-| `Client.SubscribeThreadEvents` | Yes; each subscription is FIFO and independently bounded |
+| `Client.SubscribeThreadEvents`, `Client.SubscribeModelListChanges` | Yes. Each subscription is FIFO and independently bounded. |
 | `Client.{ListBackgroundTerminals, TerminateBackgroundTerminal, CleanBackgroundTerminals, InterruptThreadTurn}` | Yes |
 | `Client.Close` | Yes (idempotent) |
 | `ApprovalCallback` and `ReviewerCallback` invocation | Serialized together per Client — one request at a time |

@@ -23,6 +23,8 @@ All notable changes to the Codex Agent SDK for Go are documented in this file.
 - Preserve provider terminal failure text on `TurnCompleted.Error`.
 
 ### Fixed
+- Buffered `Thread.Run` now prefers a completed final answer over later
+  commentary. All delivered messages remain in `Turn.Items` and `Turn.Events`.
 - Preserve blocking status and legacy timing for structured questions.
   Keep private question payloads out of parse errors.
 - Keep rollback working on peers that replace the count-based RPC with

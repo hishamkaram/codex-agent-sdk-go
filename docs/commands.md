@@ -333,6 +333,36 @@ default working directory, while `ListSkills(ctx)` preserves
 optional `IconSmallURL` and `IconLargeURL` alongside local icon paths,
 dependencies, and per-group parse errors.
 
+## Model list changes
+
+After connecting, subscribe with `changes, err := client.SubscribeModelListChanges(ctx, 8)`.
+Check `err` before listing the default provider. The [alpha notification](wire-protocol.md#model-inventory-notification)
+is optional. Keep polling where freshness matters. Registration is local
+and does not reverse `WithOptOutNotificationMethods("model/list/changed")`.
+An opted-out peer may stay silent. If it sends a change, the SDK delivers it.
+
+For each `change` with a nil `Err`, invalidate the default list and any
+cached list for `change.ModelProvider`. Use each list's original filters.
+Restart at page one, even if the previous refresh stopped mid-page.
+
+```go
+func firstPage(ctx context.Context, client *codex.Client, filters types.ModelListOptions) (*types.ModelListResult, error) {
+    filters.Cursor = nil
+    return client.ListModelsPage(ctx, &filters)
+}
+```
+
+Follow `NextCursor` with the same filters until it is nil. Bound pagination
+and reject repeated cursors. On any error, return the error and keep the
+cache stale. Only publish a complete successful refresh. Process subsequent
+changes in order. The SDK does not own the cache or switch models.
+
+The buffer accepts 1 to 4096 notifications. On overflow, malformed changes,
+undecodable frames or unexpected disconnects, the reader receives a final
+`change.Err` matching `codex.ErrModelListStreamGap` before closure. Resubscribe on a
+ready connection and refresh every cached list, since a provider ID may
+be missing. Cancellation and `Client.Close` close the channel cleanly.
+
 ## Thread lifecycle
 
 | Slash command | Typed method | Notes |
