@@ -254,6 +254,21 @@ unknown item variants. Missing details do not rule out execution.
 over 64 KiB may be a bounded preview. This API requests no image or
 output deferral and never calls the experimental `thread/items/read`.
 
+## Model inventory notification
+
+[Codex 0.181.0-alpha.22](https://github.com/openai/codex/blob/rust-v0.181.0-alpha.22/codex-rs/app-server/README.md#model-catalog-provider-requirements)
+declares `model/list/changed` with [a required string `modelProvider`](https://github.com/openai/codex/blob/rust-v0.181.0-alpha.22/codex-rs/app-server-protocol/schema/typescript/v2/ModelListChangedNotification.ts).
+The [stable 0.180.0 schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.v2.schemas.json)
+lacks this notification. The alpha broadcasts changes to initialized clients
+after the first successful default-provider `model/list` unless opted out.
+A default provider change or different model choices, including reasoning
+levels or speeds, can trigger it. Changing only the ETag does not.
+
+The SDK routes it to [model list subscriptions](commands.md#model-list-changes)
+with the exact current default provider ID, even if extra fields include a
+thread ID. Missing, blank, ambiguous or malformed IDs end those subscriptions
+with a gap. Thread streams and their execution evidence are independent.
+
 ## Server-initiated notifications (→ ThreadEvent)
 
 The SDK recognizes these method names. Unrecognized methods return

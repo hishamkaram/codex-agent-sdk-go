@@ -23,7 +23,7 @@ type Client struct {
 	opts          *types.CodexOptions
 	logger        *sdklog.Logger
 	session       session.Session
-	subscriptions threadSubscriptions
+	subscriptions clientSubscriptions
 }
 
 // InitializeResult is the response payload from the `initialize` RPC,

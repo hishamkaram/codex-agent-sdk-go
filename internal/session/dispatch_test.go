@@ -21,14 +21,19 @@ type routedEvent struct {
 }
 
 type dispatchSink struct {
-	record *threadexec.Record
-	events []routedEvent
-	gaps   []Gap
-	closed bool
+	record    *threadexec.Record
+	events    []routedEvent
+	providers []string
+	gaps      []Gap
+	closed    bool
 }
 
 func (s *dispatchSink) Publish(id string, event types.ThreadEvent) {
 	s.events = append(s.events, routedEvent{id, event.EventMethod(), s.record.ActiveID()})
+}
+
+func (s *dispatchSink) PublishModelListChange(provider string) {
+	s.providers = append(s.providers, provider)
 }
 
 func (s *dispatchSink) Fail(gap Gap) { s.gaps = append(s.gaps, gap) }
@@ -44,6 +49,7 @@ func TestDispatchAppliesLifecycleBeforePublishingAndRetiresRecordsOnEOF(t *testi
 	defer stop()
 	logger := sdklog.NewLoggerFromZap(nil)
 	wire := strings.NewReader(`{"method":"turn/started","params":{"threadId":"thread","turn":{"id":"turn"}}}
+{"method":"model/list/changed","params":{"modelProvider":"company"}}
 {"method":"future/event","params":{"threadId":"child","turnId":"child-turn"}}
 {"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}
 {"method":"turn/started","params":{"turn":{"id":"missing-thread"}}}
@@ -75,6 +81,9 @@ func TestDispatchAppliesLifecycleBeforePublishingAndRetiresRecordsOnEOF(t *testi
 		{threadID: "thread", method: "turn/started", activeTurnID: "turn"},
 		{threadID: "child", method: "future/event", activeTurnID: "turn"},
 		{threadID: "thread", method: "turn/completed"},
+	}
+	if !slices.Equal(sink.providers, []string{"company"}) {
+		t.Errorf("provider changes = %v, want [company]", sink.providers)
 	}
 	if !slices.Equal(sink.events, want) {
 		t.Errorf("published events = %+v, want %+v", sink.events, want)

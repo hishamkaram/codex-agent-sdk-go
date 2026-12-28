@@ -121,6 +121,18 @@ func (s *Session) HandleNotification(n jsonrpc.Notification) {
 		return
 	}
 
+	// A malformed catalog notification cannot invalidate thread evidence.
+	if n.Method == events.ModelListChangedMethod {
+		provider, err := events.ParseModelListChanged(n.Params)
+		if err != nil {
+			s.sink.Fail(Gap{Kind: ModelListGap, Method: n.Method, Cause: err})
+			s.logger.Warn("invalid model/list/changed notification", zap.String("error_kind", fmt.Sprintf("%T", err)))
+			return
+		}
+		s.sink.PublishModelListChange(provider)
+		return
+	}
+
 	ev, err := events.ParseEvent(n)
 	if err != nil {
 		s.approvals.ClearEvidence()
@@ -167,13 +179,14 @@ func (s *Session) HandleNotification(n jsonrpc.Notification) {
 	s.sink.Publish(threadID, ev)
 }
 
-// GapKind distinguishes the existing terminal subscription failures.
+// GapKind identifies which subscriptions lost delivery.
 type GapKind uint8
 
 const (
 	FrameGap GapKind = iota
 	ParseGap
 	SourceGap
+	ModelListGap
 )
 
 type Gap struct {
@@ -183,10 +196,11 @@ type Gap struct {
 	Cause    error
 }
 
-// EventSink receives synchronous delivery after execution and approval
-// evidence is applied. It owns the public queue and error projection.
+// EventSink projects ordered notifications into bounded public streams.
+// Thread execution and approval evidence is applied before Publish.
 type EventSink interface {
 	Publish(string, types.ThreadEvent)
+	PublishModelListChange(provider string)
 	Fail(Gap)
 	Close()
 }
